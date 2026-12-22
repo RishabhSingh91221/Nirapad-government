@@ -4,7 +4,7 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
-import net.zetetic.database.sqlcipher.SupportOpenHelperFactory
+import net.sqlcipher.database.SupportFactory
 
 /** Encrypted local store. The passphrase comes from the Android Keystore via KeyVault. */
 @Database(entities = [OutboxEntry::class], version = 1, exportSchema = false)
@@ -14,7 +14,7 @@ abstract class FieldDatabase : RoomDatabase() {
     companion object {
         fun open(context: Context, passphrase: ByteArray): FieldDatabase =
             Room.databaseBuilder(context, FieldDatabase::class.java, "nirapad_field.db")
-                .openHelperFactory(SupportOpenHelperFactory(passphrase))
+                .openHelperFactory(SupportFactory(passphrase))
                 .build()
     }
 }

@@ -4,9 +4,8 @@ import CryptoKit
 /// Preparedness guides ship in the bundle. Each has a detached P-256 signature from the content
 /// key. A guide whose signature does not verify is never shown.
 enum GuideVerifier {
-    /// Base64 X9.63 or DER public key from the release configuration. Placeholder until the
-    /// production content key is issued; with the placeholder no guide verifies and none is shown.
-    static let contentKeyBase64 = "REPLACE_WITH_PRODUCTION_CONTENT_KEY"
+    /// Release configuration must inject the approved base64 X.509 P-256 content key.
+    static let contentKeyBase64 = ""
 
     static func verified(payload: Data, signatureDER: Data) -> Bool {
         guard

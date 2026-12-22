@@ -14,11 +14,15 @@ android {
         versionCode = 1
         versionName = "1.0.0"
         buildConfigField("String", "API_BASE_URL", "\"https://localhost:8443/\"")
+        buildConfigField("String", "GUIDE_PUBLIC_KEY_B64", "\"\"")
     }
 
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+    composeOptions {
+        kotlinCompilerExtensionVersion = "1.5.15"
     }
 
     compileOptions {

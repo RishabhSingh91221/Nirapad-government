@@ -122,7 +122,7 @@ Changes made to reach the gate (behaviour unchanged, all tests still green):
 
 - Added final status/evidence sequencing across the three application products and the 19 subsystem catalogue.
 - Verified the Rust server, domain, audit, Field backend, Citizen PWA and Control Centre gates available in this Linux environment.
-- Remaining items are intentionally external: real Android SDK build, iOS/Xcode build, physical device matrix, 72-hour soak,
+- Remaining items are intentionally external: iOS/Xcode build, physical Android/iOS device matrix, 72-hour soak,
   live R2/S3 bucket, live SMTP relay, real restore drill, independent penetration test, legal/DPIA review and ground-truth events.
 - No external item is represented as complete, operational or live in this repository.
 
@@ -134,8 +134,18 @@ Changes made to reach the gate (behaviour unchanged, all tests still green):
 - Generated the Android Gradle wrapper and added Android/Citizen-web CI jobs.
 - Verified 204 server unit tests, strict server Clippy, 3 route-policy tests and 4 OpenAPI contract tests.
 - Recorded route count as 123 entries.
- - Android Gradle wrapper generated; Android CI provisioned in CI.
+ - Android Gradle wrapper generated; Android CI provisioned; Field and Citizen assemblies verified locally.
  - iOS compilation remains macOS/Xcode external verification; source contract CI is in place.
+
+## 2026-12-22: best-level placeholder removal and Android verification
+
+- Replaced every untranslated Hindi catalogue placeholder with Hindi text.
+- Removed Android/iOS guide-key and certificate-pin placeholders; empty release defaults fail closed.
+- Replaced audit-correlation test fallback with OS-random 128-bit values.
+- Provisioned Android SDK and Java 17 locally.
+- Android Field assembled and tested successfully.
+- Android Citizen assembled and tested successfully.
+- Strict Rust workspace Clippy, web i18n parity, Control Centre build/tests and Android assemblies passed.
 
 Counts struct (hits, false_alarms, misses, sample_size). Server wrapper and HTTP handler updated.
 - Clippy style fixes: approval.rs contains(), auth.rs contains(), pmtiles.rs redundant cast, r2.rs array literal, audit store is_empty default method, slice::from_ref in tests.
@@ -410,8 +420,8 @@ Closed (prompt item, what was done, where it is tested):
 - 11 Control Centre pages for change requests, kill switch, ingest sources and metadata. Actions call
   the same routes as the server; the step-up action names are in roles.ts. Tests: governance-routes,
   i18n-hindi, governance-render (Vitest). Not run: Playwright (see below).
-- 12 i18n parity. Test crates/server/tests/i18n_parity.rs (3) and tools/check-i18n. Hindi keys added as
-  placeholders marked for review: "[हिंदी अनुवाद समीक्षा के लिए लंबित]". Three keys have identical
+- 12 i18n parity. Test crates/server/tests/i18n_parity.rs (3) and tools/check-i18n. All active Hindi keys
+  now have Hindi values. Three keys have identical
   en and hi values by design (locale.en, locale.hi, field.sha256) and are on the test's allowlist.
 - 13 Audit verifier on a real chain. crates/server/tests/audit_chain_verifier.rs builds three events
   through POST /v1/audit/events, then verifies. Clean chain: exit 0. One byte altered (trigger

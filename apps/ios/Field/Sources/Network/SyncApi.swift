@@ -80,10 +80,9 @@ struct TaskResponse: Codable {
     let task: FieldTask
 }
 
-/// Certificate pinning: the server's public key hash must match one of the pinned values.
-/// The placeholder below must be replaced with the production key hash before release.
+/// Certificate pinning: the release build must provide at least one approved SPKI SHA-256 pin.
 final class PinningDelegate: NSObject, URLSessionDelegate {
-    static let pinnedKeyHashes: Set<String> = ["REPLACE_WITH_PRODUCTION_SPKI_SHA256"]
+    static let pinnedKeyHashes: Set<String> = []
 
     func urlSession(
         _ session: URLSession,

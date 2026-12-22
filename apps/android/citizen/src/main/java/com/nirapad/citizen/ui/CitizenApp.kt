@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import com.nirapad.citizen.BuildConfig
 import com.nirapad.citizen.app.CitizenSessionStore
 import com.nirapad.citizen.ui.screens.CitizenHomeScreen
 import com.nirapad.citizen.ui.screens.CitizenLoginScreen
@@ -21,11 +22,7 @@ import androidx.compose.material3.Text
 /** Citizen screens. Single state value for navigation; no ops, no observations, no sync. */
 enum class CitizenScreen { Login, Home, Report, MyReports, Guides, Emergency, Privacy }
 
-/**
- * Public key for guide signatures. The value here is a placeholder: replace it with the
- * production content key (base64 X.509 P-256) before any release.
- */
-private const val GUIDE_PUBLIC_KEY_B64 = "REPLACE_WITH_PRODUCTION_CONTENT_KEY"
+private const val GUIDE_PUBLIC_KEY_B64 = BuildConfig.GUIDE_PUBLIC_KEY_B64
 
 @Composable
 fun CitizenApp() {
@@ -33,7 +30,7 @@ fun CitizenApp() {
         mutableStateOf(if (CitizenSessionStore.session == null) CitizenScreen.Login else CitizenScreen.Home)
     }
     val context = LocalContext.current
-    // A bad or placeholder key must not crash the app. Guides then show as unverified.
+    // A missing or invalid release key fail-closes guide verification.
     val guides = remember {
         val key = runCatching { GuideVerifier.publicKeyFromBase64(GUIDE_PUBLIC_KEY_B64) }.getOrNull()
         key?.let { GuideRepository(context, it) }

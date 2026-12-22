@@ -16,7 +16,7 @@ in Xcode, so they are not written by hand here. Steps:
    confirm the exact product name in the Xcode package list.
 3. Repeat for `NIRAPADCitizen` with `Citizen/Sources` and `Citizen/Resources`. The Citizen app
    uses only the Keychain and URLSession, so it needs no GRDB.
-4. Replace the placeholders before any release: the certificate pin in
-   `Field/Sources/Network/SyncApi.swift`, and the guide content key in
-   `Citizen/Sources/Guides/GuideVerifier.swift`.
+4. Before release, inject the approved server SPKI pin in
+   `Field/Sources/Network/SyncApi.swift`, and the approved guide content public key in
+   `Citizen/Sources/Guides/GuideVerifier.swift`. The fail-closed defaults contain no usable key.
 5. Add the Keychain sharing and background task capabilities used by the Field app.
