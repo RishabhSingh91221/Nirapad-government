@@ -1,0 +1,9 @@
+{
+  "name": "NIRAPAD Citizen",
+  "short_name": "NIRAPAD",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f7fafc",
+  "theme_color": "#123047",
+  "icons": []
+}

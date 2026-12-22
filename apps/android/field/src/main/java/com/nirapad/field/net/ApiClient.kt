@@ -35,6 +35,7 @@ object ApiClient {
 
     val auth: AuthApi by lazy { retrofit.create(AuthApi::class.java) }
     val sync: SyncApi by lazy { retrofit.create(SyncApi::class.java) }
+    val tasks: TaskApi by lazy { retrofit.create(TaskApi::class.java) }
     val operations: com.nirapad.field.ops.OperationsApi by lazy {
         retrofit.create(com.nirapad.field.ops.OperationsApi::class.java)
     }

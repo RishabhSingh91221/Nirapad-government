@@ -6,4 +6,4 @@ pluginManagement {
     }
 }
 rootProject.name = "nirapad"
-include(":field", ":citizen", ":shared")
+include(":field", ":citizen")

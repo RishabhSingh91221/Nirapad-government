@@ -229,7 +229,10 @@ async fn access_review_overdue(ctx: &JobContext) -> Result<(), String> {
         .map_err(query_failed)?;
     let overdue: i64 = row.get(0);
     if overdue > 0 {
-        tracing::warn!(overdue, "access reviews are past their due time and need escalation");
+        tracing::warn!(
+            overdue,
+            "access reviews are past their due time and need escalation"
+        );
     }
     Ok(())
 }
@@ -445,6 +448,7 @@ mod tests {
                         | "backup_check"
                         | "verifier"
                         | "drift_check"
+                        | "access_review_overdue"
                 ),
                 "scheduled job {} has no runner",
                 job.name

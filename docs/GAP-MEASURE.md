@@ -118,7 +118,7 @@ Recorded for items A5 and A6 (reply C). The test `crates/server/tests/count_drif
 either number differs from the code. "Catalogue" here means the subsystem catalogue
 (`SubsystemRegistry`, the 16 named subsystems); route entries are `ROUTE_POLICY`.
 
-- route_policy_entries: 101
+- route_policy_entries: 123
 - catalogue_subsystems: 16
 
 - Reply 8 (final code pass): L9 digested account keys; H5 R2 transport wired for production; M3/G36 no-relay mail boundary; M4 render blueprint test; H3 seed test. M1 has no definition in the repository and remains open. Database suites not re-run in this pass; see BUILD-LOG reply 8.

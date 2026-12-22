@@ -299,5 +299,15 @@
   "in.upstream": "Upstream dataset",
   "in.downstream": "Downstream dataset",
   "in.addDepSubmit": "Add dependency",
-  "in.recorded": "Recorded."
+  "in.recorded": "Recorded.",
+  "shell.command": "Command palette",
+  "shell.search": "Search",
+  "shell.searchPlaceholder": "Search datasets and ontology terms",
+  "shell.noResults": "No matching resources.",
+  "shell.close": "Close",
+  "shell.filters": "Universal filters",
+  "shell.geography": "Geography",
+  "shell.period": "Time period",
+  "shell.source": "Source",
+  "shell.status": "Status"
 }

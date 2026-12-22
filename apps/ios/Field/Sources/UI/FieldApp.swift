@@ -85,7 +85,7 @@ struct RootView: View {
     @ObservedObject var graph: FieldGraph
     @State private var route: Route = .root
 
-    enum Route { case root, observation, syncCentre }
+    enum Route { case root, observation, syncCentre, tasks }
 
     var body: some View {
         NavigationStack {
@@ -98,12 +98,15 @@ struct RootView: View {
                         graph: graph,
                         onNew: { route = .observation },
                         onSync: { route = .syncCentre },
+                        onTasks: { route = .tasks },
                         onSignOut: { graph.sessions.clear(); graph.session = nil }
                     )
                 case .observation:
                     ObservationFormView(graph: graph, onDone: { route = .root })
                 case .syncCentre:
                     SyncCentreView(graph: graph, onBack: { route = .root })
+                case .tasks:
+                    TaskInboxView(graph: graph, onBack: { route = .root })
                 }
             }
         }

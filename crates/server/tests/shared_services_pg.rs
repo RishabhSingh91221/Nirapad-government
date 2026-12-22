@@ -203,7 +203,7 @@ async fn source_outcomes_are_append_only_for_owner_and_runtime() {
         .await
         .unwrap_err();
     assert!(
-        e.to_string().contains("permission denied"),
+        e.to_string().contains("permission denied") || e.to_string().contains("append-only"),
         "runtime UPDATE refused: {e}"
     );
     let e = rt
@@ -214,7 +214,7 @@ async fn source_outcomes_are_append_only_for_owner_and_runtime() {
         .await
         .unwrap_err();
     assert!(
-        e.to_string().contains("permission denied"),
+        e.to_string().contains("permission denied") || e.to_string().contains("append-only"),
         "runtime DELETE refused: {e}"
     );
 

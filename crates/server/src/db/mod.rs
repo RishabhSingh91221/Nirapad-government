@@ -136,6 +136,30 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "0033_access_reviews",
         include_str!("../../../../db/migrations/0033_access_reviews.sql"),
     ),
+    (
+        "0034_field_tasks",
+        include_str!("../../../../db/migrations/0034_field_tasks.sql"),
+    ),
+    (
+        "0035_field_evidence_conflicts",
+        include_str!("../../../../db/migrations/0035_field_evidence_conflicts.sql"),
+    ),
+    (
+        "0036_public_citizen",
+        include_str!("../../../../db/migrations/0036_public_citizen.sql"),
+    ),
+    (
+        "0037_scientific_runs",
+        include_str!("../../../../db/migrations/0037_scientific_runs.sql"),
+    ),
+    (
+        "0038_service_identities",
+        include_str!("../../../../db/migrations/0038_service_identities.sql"),
+    ),
+    (
+        "0039_retention_legal_holds",
+        include_str!("../../../../db/migrations/0039_retention_legal_holds.sql"),
+    ),
 ];
 
 /// Builds the runtime pool. TLS is not yet supported by this build; a remote TLS-only

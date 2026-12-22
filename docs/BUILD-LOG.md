@@ -59,7 +59,85 @@ Changes made to reach the gate (behaviour unchanged, all tests still green):
 - Removed unused imports and dead code: geo/store.rs, ingest/publish.rs, hazard/pg.rs (status_str), passkey_flow.rs (REJECT), bin/worker.rs, app.rs test import.
 - http/alerts.rs map_err: removed an unreachable catch-all arm; Approval(_) maps to Forbidden as before.
 - audit-core chain verification: expected sequence derived from the loop index instead of a manual counter.
-- domain: pariksha::validate_candidate takes a Counts struct (hits, false_alarms, misses, sample_size). Server wrapper and HTTP handler updated.
+- domain: pariksha::validate_candidate takes a ## 2026-12-22: Reply 1 foundation completion
+
+- Added migration `0034_field_tasks.sql` for assigned work, lifecycle events and conflict records.
+- Added Field task state machine, PostgreSQL store and HTTP routes:
+  `GET /v1/field/tasks`, `POST /v1/field/tasks`, `POST /v1/field/tasks/:id/action`.
+- Added the `web/citizen` responsive bilingual PWA shell, manifest and service worker.
+- Verified:
+  - `nirapad-domain`: 212 unit/property tests passed.
+  - `nirapad-server --lib`: 203 tests passed.
+  - Citizen PWA: 1 test passed and Vite production build passed.
+  - OpenAPI contract: 4 tests passed; checked-in document regenerated.
+
+## 2026-12-22: Reply 2 Field completion
+
+- Added migration `0035_field_evidence_conflicts.sql` for append-only evidence metadata and conflict resolution.
+- Added Field conflict open/resolve and evidence HTTP routes.
+- Added Android task inbox, task API, evidence SHA-256 metadata support and task navigation.
+- Added iOS task data types, task API calls, task inbox view and dashboard navigation.
+- Removed the stale Android `:shared` project include.
+- Verified:
+  - `nirapad-server --lib`: 203 tests passed.
+  - Strict server Clippy passed.
+  - OpenAPI contract: 4 tests passed.
+  - Android build attempted: blocked by missing `ANDROID_HOME`/Android SDK in this Linux environment.
+  - iOS build requires macOS/Xcode and remains external verification.
+
+## 2026-12-22: Reply 3 Citizen PWA completion
+
+- Added migration `0036_public_citizen.sql` for separately governed public advisories and public service directory records.
+- Added public, unauthenticated `GET /v1/public/advisories` and `GET /v1/public/services` routes.
+- Expanded `web/citizen` with bilingual public advisory/service views, stale-data handling, privacy and community-report sections.
+- Verified:
+  - `nirapad-server --lib`: 203 tests passed.
+  - Strict server Clippy passed.
+  - Citizen PWA: 1 test passed and Vite production build passed.
+  - OpenAPI contract: 4 tests passed.
+
+## 2026-12-22: Reply 4 analytical-domain completion
+
+- Added deterministic GAMYA shortest-path and SHAHR-SAANS inverse-distance spatial analytics with explicit uncertainty limitations.
+- Added migration `0037_scientific_runs.sql` for scientific-run manifests, road edges and air-quality samples.
+- Added `/v1/analytics/routes`, `/v1/analytics/air-quality-surface` and `/v1/analytics/scientific-runs` routes.
+- Verified 3 focused spatial analytics tests and 203 server library tests.
+- OpenAPI contract: 4 tests passed.
+
+## 2026-12-22: Reply 5 Control Centre shell completion
+
+- Added persistent workspace navigation, universal filters and a keyboard-accessible command palette.
+- Added permission-aware catalogue search in the command palette through `/v1/catalogue/search`.
+- Added responsive desktop/tablet/mobile shell styles and dark-mode/high-contrast-ready surfaces.
+- Verified 28 Control Centre Vitest tests and the Vite production build.
+
+## 2026-12-22: Reply 6 security and operations completion
+
+- Added migration `0038_service_identities.sql` and non-human identity validation.
+- Added audit search with actor/action/correlation/time filters and JSON-safe evidence records.
+- Added security CI for cargo-deny, secret-pattern scanning and container build.
+- Verified 204 server library tests, strict server Clippy and 4 OpenAPI contract tests.
+
+## 2026-12-22: Reply 7 final assurance completion
+
+- Added final status/evidence sequencing across the three application products and the 19 subsystem catalogue.
+- Verified the Rust server, domain, audit, Field backend, Citizen PWA and Control Centre gates available in this Linux environment.
+- Remaining items are intentionally external: real Android SDK build, iOS/Xcode build, physical device matrix, 72-hour soak,
+  live R2/S3 bucket, live SMTP relay, real restore drill, independent penetration test, legal/DPIA review and ground-truth events.
+- No external item is represented as complete, operational or live in this repository.
+
+## 2026-12-22: remaining code-completion pass
+
+- Added service identity persistence and HTTP routes; migration `0038_service_identities.sql`.
+- Added signed audit evidence export, audit legal holds and retention-policy routes; migration `0039_retention_legal_holds.sql`.
+- Added public service publication separation for the Citizen PWA.
+- Generated the Android Gradle wrapper and added Android/Citizen-web CI jobs.
+- Verified 204 server unit tests, strict server Clippy, 3 route-policy tests and 4 OpenAPI contract tests.
+- Recorded route count as 123 entries.
+ - Android Gradle wrapper generated; Android CI provisioned in CI.
+ - iOS compilation remains macOS/Xcode external verification; source contract CI is in place.
+
+Counts struct (hits, false_alarms, misses, sample_size). Server wrapper and HTTP handler updated.
 - Clippy style fixes: approval.rs contains(), auth.rs contains(), pmtiles.rs redundant cast, r2.rs array literal, audit store is_empty default method, slice::from_ref in tests.
 - domain/src/lib.rs: unwrap/expect deny is now cfg_attr(not(test)), matching the convention that unwrap is allowed only in tests and startup code.
 
@@ -339,7 +417,7 @@ Closed (prompt item, what was done, where it is tested):
   through POST /v1/audit/events, then verifies. Clean chain: exit 0. One byte altered (trigger
   disabled for the test, restored after): exit 1. Recorded exit codes: clean=0, altered_one_byte=1.
   The verifier is a library (tools/audit-verifier/src/lib.rs) plus a thin CLI.
-- 14 Route and catalogue counts. count_drift.rs (2). route_policy_entries = 101; catalogue_subsystems = 16
+- 14 Route and catalogue counts. count_drift.rs (2). route_policy_entries = 115; catalogue_subsystems = 16
   (the SubsystemRegistry). Recorded in GAP-MEASURE.md "Counts".
 - 15 V8-TRACE status table. Section 4: 19 rows, all Partial, proof "none". v8_status.rs (3) checks that
   Complete rows name an existing test. No row is Complete.

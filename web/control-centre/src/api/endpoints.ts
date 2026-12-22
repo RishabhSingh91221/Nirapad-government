@@ -115,6 +115,13 @@ export type PasskeyListResponse = {
   passkeys: { id: number; created_at: number; last_used_at: number | null }[];
 };
 export type VerifyResponse = { valid: boolean; length: number };
+export type CatalogueSearchHit = {
+  code: string;
+  label: string;
+  kind: "dataset" | "term";
+  score: number;
+};
+export type CatalogueSearchResponse = { hits: CatalogueSearchHit[] };
 
 export type IncidentRecord = {
   id: number;
@@ -165,6 +172,10 @@ export const api = {
   passkeys: () => apiGet<PasskeyListResponse>("/v1/auth/passkeys"),
 
   catalogue: () => apiGet<CatalogueResponse>("/v1/subsystems"),
+  catalogueSearch: (query: string) =>
+    apiGet<CatalogueSearchResponse>(
+      `/v1/catalogue/search?q=${encodeURIComponent(query)}&limit=10`,
+    ),
   currentIndex: () => apiGet<CurrentIndexResponse>("/v1/index/current"),
   proposeWeights: (weights: { component: IndexComponent; weight: number }[]) =>
     apiPost<VersionResponse>("/v1/index/weights", { weights }),

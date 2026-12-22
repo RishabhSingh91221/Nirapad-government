@@ -53,6 +53,9 @@ pub struct AppState {
     pub sources: http::sources::SourcesState,
     pub metadata: http::metadata::MetadataState,
     pub notify: http::notify::NotifyState,
+    pub analytics: http::analytics::AnalyticsState,
+    pub service_identity: http::service_identity::ServiceIdentityState,
+    pub field_tasks: http::field_tasks::FieldTaskState,
 }
 
 impl AppState {
@@ -88,7 +91,9 @@ impl AppState {
                 clock: clock_changes,
             },
             access_reviews: http::access_reviews::AccessReviewState {
-                store: Arc::new(crate::access_review::pg::PgAccessReviewStore::new(db.clone())),
+                store: Arc::new(crate::access_review::pg::PgAccessReviewStore::new(
+                    db.clone(),
+                )),
                 clock: clock_access_reviews,
             },
             killswitch: http::killswitch::KillSwitchState {
@@ -106,6 +111,15 @@ impl AppState {
             notify: http::notify::NotifyState {
                 outbox: Arc::new(crate::outbox::pg::PgOutbox::new(db.clone())),
                 clock: clock_notify,
+            },
+            analytics: http::analytics::AnalyticsState { db: db.clone() },
+            service_identity: http::service_identity::ServiceIdentityState {
+                store: Arc::new(crate::service_identity::pg::PgServiceIdentityStore::new(
+                    db.clone(),
+                )),
+            },
+            field_tasks: http::field_tasks::FieldTaskState {
+                store: Arc::new(crate::field_tasks::pg::PgFieldTaskStore::new(db.clone())),
             },
             incidents: http::incidents::IncidentState {
                 service: incidents,
@@ -132,7 +146,9 @@ impl AppState {
                 killswitch: Arc::new(PgKillSwitchStore::new(db.clone())),
             },
             audit: http::audit::AuditHttpState {
+                pg: Arc::new(PgAuditStore::new(db.clone())),
                 store: Arc::new(PgAuditStore::new(db.clone())),
+                db: db.clone(),
             },
             maps: http::maps::MapHttpState {
                 store: Arc::new(PgMapStore::new(db.clone())),
@@ -140,6 +156,7 @@ impl AppState {
             },
             citizen: http::citizen::CitizenHttpState {
                 store: Arc::new(PgCitizenStore::new(db.clone())),
+                db: db.clone(),
             },
             sync: http::sync::SyncState {
                 store: Arc::new(crate::sync::pg::PgSyncStore::new(db.clone())),
@@ -299,8 +316,22 @@ pub fn build_router_with_state(state: AppState) -> Router {
         // Audit
         .route("/v1/audit/events", post(http::audit::append_event))
         .route("/v1/audit/verify", post(http::audit::verify_chain))
+        .route("/v1/audit/search", get(http::audit::search))
+        .route(
+            "/v1/audit/evidence/export",
+            get(http::audit::export_evidence),
+        )
+        .route("/v1/audit/legal-holds", post(http::audit::place_hold))
         // Citizen recommendations
         .route("/v1/recommendations", post(http::citizen::submit))
+        .route(
+            "/v1/public/advisories",
+            get(http::citizen::public_advisories),
+        )
+        .route(
+            "/v1/public/services",
+            get(http::citizen::public_services).post(http::citizen::create_public_service),
+        )
         .route("/v1/recommendations/mine", get(http::citizen::list_mine))
         .route(
             "/v1/recommendations/:id/decision",
@@ -309,6 +340,34 @@ pub fn build_router_with_state(state: AppState) -> Router {
         // Mobile and field sync (idempotent per device client id)
         .route("/v1/mobile/devices", post(http::sync::register_device))
         .route("/v1/mobile/policy", get(http::mobile::policy))
+        .route(
+            "/v1/field/tasks",
+            get(http::field_tasks::list).post(http::field_tasks::create),
+        )
+        .route(
+            "/v1/field/tasks/:id/action",
+            post(http::field_tasks::action),
+        )
+        .route(
+            "/v1/field/conflicts",
+            post(http::field_tasks::open_conflict),
+        )
+        .route(
+            "/v1/field/conflicts/:id/resolve",
+            post(http::field_tasks::resolve_conflict),
+        )
+        .route(
+            "/v1/field/evidence",
+            post(http::field_tasks::record_evidence),
+        )
+        .route(
+            "/v1/service-identities",
+            get(http::service_identity::list).post(http::service_identity::create),
+        )
+        .route(
+            "/v1/service-identities/:id/revoke",
+            post(http::service_identity::revoke),
+        )
         .route(
             "/v1/reports/datasets/:code/versions/:n",
             get(crate::reports::http::dataset_version_csv),
@@ -341,6 +400,15 @@ pub fn build_router_with_state(state: AppState) -> Router {
         // Operations: Prometheus text and the generated API description
         .route("/metrics", get(crate::metrics::scrape))
         .route("/v1/openapi.json", get(crate::openapi::serve))
+        .route("/v1/analytics/routes", post(http::analytics::route))
+        .route(
+            "/v1/analytics/air-quality-surface",
+            post(http::analytics::surface),
+        )
+        .route(
+            "/v1/analytics/scientific-runs",
+            post(http::analytics::create_run),
+        )
         .route(
             "/v1/sync/observations",
             post(http::sync::submit_observations),
@@ -371,8 +439,14 @@ pub fn build_router_with_state(state: AppState) -> Router {
         .route("/v1/changes/:id/verify", post(http::changes::verify))
         .route("/v1/changes/:id/rollback", post(http::changes::rollback))
         .route("/v1/access-reviews", post(http::access_reviews::open_cycle))
-        .route("/v1/access-reviews/overdue", get(http::access_reviews::overdue))
-        .route("/v1/access-reviews/items/:id/decision", post(http::access_reviews::decide))
+        .route(
+            "/v1/access-reviews/overdue",
+            get(http::access_reviews::overdue),
+        )
+        .route(
+            "/v1/access-reviews/items/:id/decision",
+            post(http::access_reviews::decide),
+        )
         // Kill switch and scoped stops (v8 3.16, 10.2)
         .route(
             "/v1/killswitch",
@@ -417,6 +491,7 @@ pub fn build_router_with_state(state: AppState) -> Router {
             "/v1/privacy/erasures/:user_id",
             post(http::privacy::request_erasure),
         )
+        .route("/v1/privacy/retention", post(http::privacy::set_retention))
         // Count every response that reaches a route, by its route template
         .route_layer(middleware::from_fn(crate::metrics::track))
         // Extensions
@@ -442,6 +517,9 @@ pub fn build_router_with_state(state: AppState) -> Router {
         .layer(Extension(state.sources))
         .layer(Extension(state.metadata))
         .layer(Extension(state.notify))
+        .layer(Extension(state.service_identity))
+        .layer(Extension(state.analytics))
+        .layer(Extension(state.field_tasks))
         // Gate runs after the AuthState extension below is attached (outer layers run first).
         .layer(middleware::from_fn(enforce))
         .layer(Extension(state.auth))

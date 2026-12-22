@@ -1,0 +1,35 @@
+name: security and supply chain
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust-supply-chain:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: cargo install cargo-deny --locked
+      - run: cargo deny check
+
+  secret-and-container:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Secret scan
+        run: |
+          if grep -RInE '(BEGIN (RSA|EC|OPENSSH) PRIVATE KEY|AKIA[0-9A-Z]{16}|password\s*=)' --exclude-dir=.git --exclude=Cargo.lock --exclude=package-lock.json .; then
+            echo "Potential secret detected"
+            exit 1
+          fi
+      - name: Container build
+        run: docker build -f ops/Dockerfile -t nirapad-local:${{ github.sha }} .

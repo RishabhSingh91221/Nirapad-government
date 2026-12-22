@@ -71,7 +71,10 @@ impl PgAccessReviewStore {
                      VALUES ($1, $2, $3, $4, $5, $6) RETURNING id",
                     &[
                         &cycle,
-                        &grant.subject.parse::<i64>().map_err(|_| AccessReviewError::Unavailable)?,
+                        &grant
+                            .subject
+                            .parse::<i64>()
+                            .map_err(|_| AccessReviewError::Unavailable)?,
                         &grant.role,
                         &grant.scope,
                         reviewer_id,
@@ -139,7 +142,10 @@ impl PgAccessReviewStore {
     }
 
     /// Items with no decision yet, for one cycle, oldest due first.
-    pub async fn open_items(&self, cycle_id: i64) -> Result<Vec<(i64, i64, String, String, i64)>, AccessReviewError> {
+    pub async fn open_items(
+        &self,
+        cycle_id: i64,
+    ) -> Result<Vec<(i64, i64, String, String, i64)>, AccessReviewError> {
         let conn = self.db.get().await.map_err(unavailable)?;
         let rows = conn
             .query(
@@ -170,6 +176,9 @@ impl PgAccessReviewStore {
             )
             .await
             .map_err(unavailable)?;
-        Ok(rows.iter().map(|r| (r.get(0), r.get(1), r.get(2))).collect())
+        Ok(rows
+            .iter()
+            .map(|r| (r.get(0), r.get(1), r.get(2)))
+            .collect())
     }
 }

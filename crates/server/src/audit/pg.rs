@@ -150,4 +150,55 @@ impl PgAuditStore {
             })
             .collect())
     }
+
+    pub async fn search(
+        &self,
+        actor: Option<&str>,
+        action: Option<&str>,
+        correlation_id: Option<&str>,
+        from_unix: Option<i64>,
+        to_unix: Option<i64>,
+        limit: i64,
+    ) -> Result<Vec<AuditRecord>, AuditStoreError> {
+        let c = self.db.get().await.map_err(db_err)?;
+        let limit = limit.clamp(1, 1000);
+        let rows = c
+            .query(
+                "SELECT seq, prev_hash, actor, action, detail, correlation_id,
+                        extract(epoch FROM occurred_at)::bigint, row_hash
+                   FROM audit_events
+                  WHERE ($1::text IS NULL OR actor = $1)
+                    AND ($2::text IS NULL OR action = $2)
+                    AND ($3::text IS NULL OR correlation_id = $3)
+                    AND ($4::bigint IS NULL OR extract(epoch FROM occurred_at)::bigint >= $4)
+                    AND ($5::bigint IS NULL OR extract(epoch FROM occurred_at)::bigint <= $5)
+                  ORDER BY seq DESC
+                  LIMIT $6",
+                &[
+                    &actor,
+                    &action,
+                    &correlation_id,
+                    &from_unix,
+                    &to_unix,
+                    &limit,
+                ],
+            )
+            .await
+            .map_err(db_err)?;
+        Ok(rows
+            .iter()
+            .map(|r| AuditRecord {
+                event: AuditEvent {
+                    seq: r.get::<_, i64>(0) as u64,
+                    prev_hash: r.get(1),
+                    actor: r.get(2),
+                    action: r.get(3),
+                    detail: r.get(4),
+                    correlation_id: r.get(5),
+                    occurred_at_unix: r.get(6),
+                },
+                hash: r.get(7),
+            })
+            .collect())
+    }
 }

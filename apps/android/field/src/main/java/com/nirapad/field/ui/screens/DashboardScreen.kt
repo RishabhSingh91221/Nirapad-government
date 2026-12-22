@@ -33,6 +33,7 @@ fun DashboardScreen(
     onEvidence: () -> Unit = {},
     onOperations: () -> Unit = {},
     onSettings: () -> Unit = {},
+    onTasks: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -53,6 +54,7 @@ fun DashboardScreen(
         Text(stringResource(R.string.pending_count, pending))
         Button(onClick = onNewObservation) { Text(stringResource(R.string.new_observation)) }
         Button(onClick = onSyncCentre) { Text(stringResource(R.string.sync_centre)) }
+        Button(onClick = onTasks) { Text("Assigned work") }
         Button(onClick = onMap) { Text("Map") }
         Button(onClick = onEvidence) { Text("Evidence photo") }
         Button(onClick = onOperations) { Text("Operations") }

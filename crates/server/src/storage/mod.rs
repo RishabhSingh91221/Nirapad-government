@@ -146,6 +146,21 @@ impl ObjectStore for LocalStore {
     }
 }
 
+/// Builds the production object store from the S3_* settings (Cloudflare R2 or any S3-compatible
+/// endpoint). Returns `None` when any setting is missing, so the caller can refuse to start.
+pub fn r2_from_env() -> Option<std::sync::Arc<dyn ObjectStore>> {
+    let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let cfg = r2::R2Config {
+        endpoint: get("S3_ENDPOINT")?,
+        bucket: get("S3_BUCKET")?,
+        access_key: get("S3_ACCESS_KEY_ID")?,
+        secret_key: get("S3_SECRET_ACCESS_KEY")?,
+        region: get("S3_REGION").unwrap_or_else(|| "auto".into()),
+    };
+    let transport = std::sync::Arc::new(r2::ReqwestTransport::new().ok()?);
+    Some(std::sync::Arc::new(r2::R2Store::new(cfg, transport)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -198,19 +213,4 @@ mod tests {
             Err(StorageError::BadLink)
         );
     }
-}
-
-/// Builds the production object store from the S3_* settings (Cloudflare R2 or any S3-compatible
-/// endpoint). Returns `None` when any setting is missing, so the caller can refuse to start.
-pub fn r2_from_env() -> Option<std::sync::Arc<dyn ObjectStore>> {
-    let get = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
-    let cfg = r2::R2Config {
-        endpoint: get("S3_ENDPOINT")?,
-        bucket: get("S3_BUCKET")?,
-        access_key: get("S3_ACCESS_KEY_ID")?,
-        secret_key: get("S3_SECRET_ACCESS_KEY")?,
-        region: get("S3_REGION").unwrap_or_else(|| "auto".into()),
-    };
-    let transport = std::sync::Arc::new(r2::ReqwestTransport::new().ok()?);
-    Some(std::sync::Arc::new(r2::R2Store::new(cfg, transport)))
 }

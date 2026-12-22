@@ -91,8 +91,14 @@ fn web_service_declares_every_production_required_key() {
 fn worker_declares_the_keys_it_needs() {
     let text = blueprint();
     let services = env_by_service(&text);
-    let worker = services.get("nirapad-worker").expect("nirapad-worker service");
-    for key in ["DATABASE_URL", "SESSION_SIGNING_KEY", "AUDIT_CHECKPOINT_SECRET"] {
+    let worker = services
+        .get("nirapad-worker")
+        .expect("nirapad-worker service");
+    for key in [
+        "DATABASE_URL",
+        "SESSION_SIGNING_KEY",
+        "AUDIT_CHECKPOINT_SECRET",
+    ] {
         assert!(worker.contains_key(key), "nirapad-worker is missing {key}");
     }
 }

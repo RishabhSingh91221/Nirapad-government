@@ -18,6 +18,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nirapad.field.evidence.EvidenceFiles
 import android.net.Uri
+import java.io.File
 
 @Composable
 fun EvidenceCaptureScreen(onDone: () -> Unit) {
@@ -39,7 +40,12 @@ fun EvidenceCaptureScreen(onDone: () -> Unit) {
             pendingUri = uri
             camera.launch(uri)
         }) { Text("Take photo") }
-        captured?.let { Text("Photo saved on this device.") }
+        captured?.let { uri ->
+            val path = uri.path
+            val sha = path?.let { EvidenceFiles.sha256(File(it)) }
+            Text("Photo saved on this device.")
+            sha?.let { Text("SHA-256: $it") }
+        }
         Button(onClick = onDone) { Text("Back") }
     }
 }

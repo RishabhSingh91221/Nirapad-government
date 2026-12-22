@@ -77,7 +77,7 @@ pub fn undecided(reviews: &[Review]) -> Vec<&Review> {
 }
 
 /// Reviews that are undecided and past their due time at `now`.
-pub fn overdue<'a>(reviews: &'a [Review], now: i64) -> Vec<&'a Review> {
+pub fn overdue(reviews: &[Review], now: i64) -> Vec<&Review> {
     reviews
         .iter()
         .filter(|r| r.decision.is_none() && now > r.due_at)
@@ -141,7 +141,10 @@ mod tests {
     #[test]
     fn reviewer_cannot_decide_own_access() {
         let mut r = open_review(grant("alice"), "alice", 100);
-        assert_eq!(decide(&mut r, Decision::Keep, 50), Err(ReviewError::SelfReview));
+        assert_eq!(
+            decide(&mut r, Decision::Keep, 50),
+            Err(ReviewError::SelfReview)
+        );
         assert!(r.decision.is_none());
     }
 
@@ -150,14 +153,20 @@ mod tests {
         let mut r = open_review(grant("alice"), "bob", 100);
         assert!(decide(&mut r, Decision::Keep, 50).is_ok());
         assert_eq!(r.decided_at, Some(50));
-        assert_eq!(decide(&mut r, Decision::Revoke, 60), Err(ReviewError::AlreadyDecided));
+        assert_eq!(
+            decide(&mut r, Decision::Revoke, 60),
+            Err(ReviewError::AlreadyDecided)
+        );
         assert_eq!(r.decision, Some(Decision::Keep));
     }
 
     #[test]
     fn decision_after_due_time_is_refused() {
         let mut r = open_review(grant("alice"), "bob", 100);
-        assert_eq!(decide(&mut r, Decision::Keep, 101), Err(ReviewError::Overdue));
+        assert_eq!(
+            decide(&mut r, Decision::Keep, 101),
+            Err(ReviewError::Overdue)
+        );
         assert!(decide(&mut r, Decision::Keep, 100).is_ok());
     }
 
@@ -193,8 +202,15 @@ mod tests {
     fn conflicting_roles_are_reported_once_in_order() {
         let found = conflicting_roles(
             &["field_officer", "admin", "data_steward"],
-            &[("admin", "data_steward"), ("data_steward", "admin"), ("auditor", "admin")],
+            &[
+                ("admin", "data_steward"),
+                ("data_steward", "admin"),
+                ("auditor", "admin"),
+            ],
         );
-        assert_eq!(found, vec![("admin".to_string(), "data_steward".to_string())]);
+        assert_eq!(
+            found,
+            vec![("admin".to_string(), "data_steward".to_string())]
+        );
     }
 }

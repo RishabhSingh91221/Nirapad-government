@@ -92,9 +92,15 @@ pub async fn open_cycle(
     Json(body): Json<OpenCycleRequest>,
 ) -> Result<Json<OpenCycleResponse>, ApiError> {
     if body.items.is_empty() {
-        return Err(ApiError::BadRequest("a cycle needs at least one item".into()));
+        return Err(ApiError::BadRequest(
+            "a cycle needs at least one item".into(),
+        ));
     }
-    if body.items.iter().any(|i| i.subject_id <= 0 || i.reviewer_id <= 0) {
+    if body
+        .items
+        .iter()
+        .any(|i| i.subject_id <= 0 || i.reviewer_id <= 0)
+    {
         return Err(ApiError::BadRequest("account ids must be positive".into()));
     }
     let items: Vec<(Grant, i64, i64)> = body

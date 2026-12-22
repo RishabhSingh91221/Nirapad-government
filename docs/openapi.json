@@ -858,6 +858,99 @@
         "x-step-up": "none"
       }
     },
+    "/v1/access-reviews": {
+      "post": {
+        "operationId": "post_v1_access_reviews",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "super_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/access-reviews/items/{id}/decision": {
+      "post": {
+        "operationId": "post_v1_access_reviews_items__id_decision",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "super_admin",
+          "domain_admin",
+          "district_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/access-reviews/overdue": {
+      "get": {
+        "operationId": "get_v1_access_reviews_overdue",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "auditor",
+          "super_admin"
+        ],
+        "x-step-up": "none"
+      }
+    },
     "/v1/alerts": {
       "post": {
         "operationId": "post_v1_alerts",
@@ -996,6 +1089,90 @@
         "x-step-up": "required"
       }
     },
+    "/v1/analytics/air-quality-surface": {
+      "post": {
+        "operationId": "post_v1_analytics_air_quality_surface",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "model_steward",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/analytics/routes": {
+      "post": {
+        "operationId": "post_v1_analytics_routes",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "model_steward",
+          "district_admin",
+          "admin",
+          "viewer"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/analytics/scientific-runs": {
+      "post": {
+        "operationId": "post_v1_analytics_scientific_runs",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "model_steward",
+          "admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
     "/v1/audit/events": {
       "post": {
         "operationId": "post_v1_audit_events",
@@ -1018,6 +1195,90 @@
         ],
         "x-required-roles": [
           "admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/audit/evidence/export": {
+      "get": {
+        "operationId": "get_v1_audit_evidence_export",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "auditor",
+          "admin",
+          "super_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/audit/legal-holds": {
+      "post": {
+        "operationId": "post_v1_audit_legal_holds",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "auditor",
+          "admin",
+          "super_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/audit/search": {
+      "get": {
+        "operationId": "get_v1_audit_search",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "auditor",
+          "admin",
+          "super_admin"
         ],
         "x-step-up": "required"
       }
@@ -2180,6 +2441,193 @@
         "x-step-up": "none"
       }
     },
+    "/v1/field/conflicts": {
+      "post": {
+        "operationId": "post_v1_field_conflicts",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "field_officer",
+          "data_steward",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/field/conflicts/{id}/resolve": {
+      "post": {
+        "operationId": "post_v1_field_conflicts__id_resolve",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/field/evidence": {
+      "post": {
+        "operationId": "post_v1_field_evidence",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "field_officer",
+          "data_steward",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/field/tasks": {
+      "get": {
+        "operationId": "get_v1_field_tasks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "field_officer",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "none"
+      },
+      "post": {
+        "operationId": "post_v1_field_tasks",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/field/tasks/{id}/action": {
+      "post": {
+        "operationId": "post_v1_field_tasks__id_action",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "field_officer",
+          "data_steward",
+          "district_admin",
+          "admin"
+        ],
+        "x-step-up": "none"
+      }
+    },
     "/v1/geo/units": {
       "post": {
         "operationId": "post_v1_geo_units",
@@ -3182,6 +3630,88 @@
         "x-step-up": "required"
       }
     },
+    "/v1/privacy/retention": {
+      "post": {
+        "operationId": "post_v1_privacy_retention",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "auditor",
+          "super_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/public/advisories": {
+      "get": {
+        "operationId": "get_v1_public_advisories",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [],
+        "x-required-roles": [],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/public/services": {
+      "get": {
+        "operationId": "get_v1_public_services",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        },
+        "security": [],
+        "x-required-roles": [],
+        "x-step-up": "none"
+      },
+      "post": {
+        "operationId": "post_v1_public_services",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "domain_admin",
+          "data_steward"
+        ],
+        "x-step-up": "required"
+      }
+    },
     "/v1/recommendations": {
       "post": {
         "operationId": "post_v1_recommendations",
@@ -3559,6 +4089,93 @@
           "auditor"
         ],
         "x-step-up": "none"
+      }
+    },
+    "/v1/service-identities": {
+      "get": {
+        "operationId": "get_v1_service_identities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "super_admin"
+        ],
+        "x-step-up": "none"
+      },
+      "post": {
+        "operationId": "post_v1_service_identities",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/service-identities/{id}/revoke": {
+      "post": {
+        "operationId": "post_v1_service_identities__id_revoke",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "admin",
+          "super_admin"
+        ],
+        "x-step-up": "required"
       }
     },
     "/v1/sources": {

@@ -28,6 +28,7 @@ pub mod publication;
 pub mod retry;
 pub mod scope;
 pub mod source;
+pub mod spatial_analytics;
 pub mod subsystems;
 pub mod temporal;
 pub mod version;

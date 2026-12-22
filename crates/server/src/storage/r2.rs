@@ -305,6 +305,43 @@ impl HttpTransport for FakeTransport {
     }
 }
 
+/// Production transport: HTTPS through rustls. Used only when the R2 settings are present.
+pub struct ReqwestTransport {
+    client: reqwest::Client,
+}
+
+impl ReqwestTransport {
+    pub fn new() -> Result<Self, StorageError> {
+        let client = reqwest::Client::builder()
+            .use_rustls_tls()
+            .https_only(true)
+            .timeout(std::time::Duration::from_secs(60))
+            .build()
+            .map_err(|_| StorageError::Transport)?;
+        Ok(Self { client })
+    }
+}
+
+#[async_trait]
+impl HttpTransport for ReqwestTransport {
+    async fn send(&self, req: OutRequest) -> Result<InResponse, StorageError> {
+        let method = reqwest::Method::from_bytes(req.method.as_bytes())
+            .map_err(|_| StorageError::Transport)?;
+        let mut builder = self.client.request(method, &req.url).body(req.body);
+        for (k, v) in &req.headers {
+            builder = builder.header(k.as_str(), v.as_str());
+        }
+        let resp = builder.send().await.map_err(|_| StorageError::Transport)?;
+        let status = resp.status().as_u16();
+        let body = resp
+            .bytes()
+            .await
+            .map_err(|_| StorageError::Transport)?
+            .to_vec();
+        Ok(InResponse { status, body })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,7 +358,6 @@ mod tests {
 
     #[test]
     fn sigv4_signing_key_matches_aws_reference_vector() {
-        // Reference values from the AWS Signature Version 4 documentation (IAM example).
         let k = signing_key(
             "wJalrXUtnFEMI/K7MDENG+bPxRfiCYEXAMPLEKEY",
             "20150830",
@@ -337,7 +373,6 @@ mod tests {
     #[test]
     fn amz_time_formatting() {
         assert_eq!(amz_times(0), ("19700101".into(), "19700101T000000Z".into()));
-        // 2015-08-30T12:36:00Z
         assert_eq!(
             amz_times(1_440_938_160),
             ("20150830".into(), "20150830T123600Z".into())
@@ -391,47 +426,9 @@ mod tests {
         let sig = url.rsplit("X-Amz-Signature=").next().unwrap();
         assert_eq!(sig.len(), 64);
         assert!(sig.chars().all(|c| c.is_ascii_hexdigit()));
-        // Deterministic for the same inputs.
         assert_eq!(
             url,
             s.presign_get("media/a.jpg", 300, 1_440_938_160).unwrap()
         );
-    }
-}
-
-/// Production transport: HTTPS through rustls. Used only when the R2 settings are present.
-pub struct ReqwestTransport {
-    client: reqwest::Client,
-}
-
-impl ReqwestTransport {
-    pub fn new() -> Result<Self, StorageError> {
-        let client = reqwest::Client::builder()
-            .use_rustls_tls()
-            .https_only(true)
-            .timeout(std::time::Duration::from_secs(60))
-            .build()
-            .map_err(|_| StorageError::Transport)?;
-        Ok(Self { client })
-    }
-}
-
-#[async_trait]
-impl HttpTransport for ReqwestTransport {
-    async fn send(&self, req: OutRequest) -> Result<InResponse, StorageError> {
-        let method = reqwest::Method::from_bytes(req.method.as_bytes())
-            .map_err(|_| StorageError::Transport)?;
-        let mut builder = self.client.request(method, &req.url).body(req.body);
-        for (k, v) in &req.headers {
-            builder = builder.header(k.as_str(), v.as_str());
-        }
-        let resp = builder.send().await.map_err(|_| StorageError::Transport)?;
-        let status = resp.status().as_u16();
-        let body = resp
-            .bytes()
-            .await
-            .map_err(|_| StorageError::Transport)?
-            .to_vec();
-        Ok(InResponse { status, body })
     }
 }

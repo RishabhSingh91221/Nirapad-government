@@ -71,6 +71,7 @@ struct DashboardView: View {
     @ObservedObject var graph: FieldGraph
     let onNew: () -> Void
     let onSync: () -> Void
+    let onTasks: () -> Void
     let onSignOut: () -> Void
     @State private var pending = 0
 
@@ -80,6 +81,7 @@ struct DashboardView: View {
             Text(String(format: NSLocalizedString("pending_count", comment: ""), pending))
             Button(NSLocalizedString("new_observation", comment: ""), action: onNew)
             Button(NSLocalizedString("sync_centre", comment: ""), action: onSync)
+            Button("Assigned work", action: onTasks)
             Button(NSLocalizedString("sign_out", comment: ""), action: onSignOut)
         }
         .navigationTitle(NSLocalizedString("dashboard_title", comment: ""))

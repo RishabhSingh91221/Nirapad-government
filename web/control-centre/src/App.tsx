@@ -15,6 +15,7 @@ import { AdminScreen } from "./pages/AdminScreen";
 import { AuditorScreen } from "./pages/AuditorScreen";
 import { ROLE_LABEL, orderedRoles } from "./roles";
 import type { Role } from "./api/endpoints";
+import { CommandPalette, UniversalFilters } from "./components/Shell";
 
 const SCREENS: Record<Role, () => JSX.Element> = {
   viewer: ViewerScreen,
@@ -76,7 +77,19 @@ function Frame({ children }: { children: ReactNode }) {
     <div className="app">
       <ShadowBanner />
       <Header />
-      <div className="content">{children}</div>
+      <div className="workspace">
+        <aside className="workspace-nav" aria-label="Control Centre navigation">
+          <strong>Control Centre</strong>
+          <a href="#overview">Overview</a>
+          <a href="#operations">Operations</a>
+          <a href="#governance">Governance</a>
+          <a href="#audit">Audit</a>
+        </aside>
+        <main className="content">
+          <UniversalFilters />
+          {children}
+        </main>
+      </div>
     </div>
   );
 }
@@ -88,6 +101,7 @@ function Header() {
     <header className="topbar">
       <strong className="brand">{t("app.title")}</strong>
       <div className="topbar-actions">
+        <CommandPalette />
         <label className="locale">
           <span className="sr-only">{t("locale.label")}</span>
           <select value={locale} onChange={(e) => setLocale(e.target.value as Locale)}>

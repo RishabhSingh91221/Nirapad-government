@@ -1,10 +1,12 @@
 //! HTTP handlers for each module. Handlers translate only; rules live in domain/services.
 
 pub mod alerts;
+pub mod analytics;
 pub mod audit;
 pub mod auth;
 pub mod breakglass;
 pub mod citizen;
+pub mod field_tasks;
 pub mod geo;
 pub mod hazard;
 pub mod index;
@@ -14,6 +16,7 @@ pub mod metadata;
 pub mod mobile;
 pub mod notify;
 pub mod passkeys;
+pub mod service_identity;
 pub mod sources;
 pub mod subsystems;
 pub mod sync;

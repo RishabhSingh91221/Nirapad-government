@@ -30,17 +30,21 @@ fn no_migration_seeds_a_login_capable_account() {
                 table == "users" && file.ends_with("0020_quality_and_system_account.sql"),
                 "{file} seeds {table}"
             );
-            assert!(lower.contains("'system@nirapad.invalid'"), "{file}: unexpected seed");
-            assert!(lower.contains("'', 'scheduled jobs (system)', false"), "{file}: seed can sign in");
+            assert!(
+                lower.contains("'system@nirapad.invalid'"),
+                "{file}: unexpected seed"
+            );
+            assert!(
+                lower.contains("'', 'scheduled jobs (system)', false"),
+                "{file}: seed can sign in"
+            );
         }
     }
 }
 
 #[test]
 fn server_entry_point_states_there_is_no_default_account() {
-    let main = std::fs::read_to_string(
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"),
-    )
-    .expect("main.rs readable");
+    let main = std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/main.rs"))
+        .expect("main.rs readable");
     assert!(main.contains("no default or demo account"));
 }

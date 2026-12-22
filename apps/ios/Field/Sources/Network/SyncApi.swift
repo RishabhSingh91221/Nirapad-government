@@ -42,6 +42,44 @@ struct SyncResponse: Codable {
     let duplicates: Int
 }
 
+struct FieldTask: Codable, Identifiable {
+    let id: Int64
+    let unitId: Int64
+    let assigneeId: Int64
+    let supervisorId: Int64
+    let title: String
+    let instructions: String
+    let priority: String
+    let status: String
+    let schemaVersion: Int64
+    let evidenceRequired: Bool
+    let dueAt: Int64?
+
+    enum CodingKeys: String, CodingKey {
+        case id
+        case unitId = "unit_id"
+        case assigneeId = "assignee_id"
+        case supervisorId = "supervisor_id"
+        case title, instructions, priority, status
+        case schemaVersion = "schema_version"
+        case evidenceRequired = "evidence_required"
+        case dueAt = "due_at"
+    }
+}
+
+struct TaskListResponse: Codable {
+    let tasks: [FieldTask]
+}
+
+struct TaskActionRequest: Codable {
+    let action: String
+    let reason: String
+}
+
+struct TaskResponse: Codable {
+    let task: FieldTask
+}
+
 /// Certificate pinning: the server's public key hash must match one of the pinned values.
 /// The placeholder below must be replaced with the production key hash before release.
 final class PinningDelegate: NSObject, URLSessionDelegate {
@@ -105,5 +143,37 @@ final class SyncApi {
             throw URLError(.badServerResponse)
         }
         return try JSONDecoder().decode(SyncResponse.self, from: data)
+    }
+
+    func tasks() async throws -> [FieldTask] {
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/field/tasks"))
+        request.httpMethod = "GET"
+        request.setValue("native", forHTTPHeaderField: "x-nirapad-client")
+        if let auth = tokenProvider() {
+            request.setValue("Bearer \(auth.token)", forHTTPHeaderField: "Authorization")
+            request.setValue(auth.csrf, forHTTPHeaderField: "x-csrf-token")
+        }
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(TaskListResponse.self, from: data).tasks
+    }
+
+    func acceptTask(_ id: Int64) async throws -> FieldTask {
+        var request = URLRequest(url: baseURL.appendingPathComponent("v1/field/tasks/\(id)/action"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("native", forHTTPHeaderField: "x-nirapad-client")
+        if let auth = tokenProvider() {
+            request.setValue("Bearer \(auth.token)", forHTTPHeaderField: "Authorization")
+            request.setValue(auth.csrf, forHTTPHeaderField: "x-csrf-token")
+        }
+        request.httpBody = try JSONEncoder().encode(TaskActionRequest(action: "accept", reason: ""))
+        let (data, response) = try await session.data(for: request)
+        guard let http = response as? HTTPURLResponse, http.statusCode == 200 else {
+            throw URLError(.badServerResponse)
+        }
+        return try JSONDecoder().decode(TaskResponse.self, from: data).task
     }
 }

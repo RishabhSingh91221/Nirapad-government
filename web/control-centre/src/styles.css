@@ -106,3 +106,17 @@ textarea { resize: vertical; }
 
 .table { width: 100%; border-collapse: collapse; margin: 0.5rem 0; }
 .table th, .table td { text-align: start; padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--border); vertical-align: top; word-break: break-word; }
+.workspace { display: grid; grid-template-columns: 13rem minmax(0, 1fr); min-height: calc(100vh - 6rem); }
+.workspace-nav { display: flex; flex-direction: column; gap: 0.65rem; padding: 1rem; border-right: 1px solid var(--border); }
+.workspace-nav a { color: var(--fg); text-decoration: none; }
+.workspace-nav a:hover, .workspace-nav a:focus { color: var(--accent); }
+.workspace .content { max-width: 68rem; width: 100%; }
+.universal-filters { margin-bottom: 0.75rem; border: 1px solid var(--border); border-radius: 6px; padding: 0.65rem; }
+.command-button kbd { margin-left: 0.25rem; font-size: 0.75rem; }
+.command-backdrop { position: fixed; inset: 0; z-index: 50; display: grid; place-items: start center; padding-top: 12vh; background: rgb(0 0 0 / 65%); }
+.command-palette { width: min(42rem, calc(100vw - 2rem)); max-height: 70vh; overflow: auto; display: grid; gap: 0.75rem; padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.command-result { display: grid; gap: 0.15rem; padding: 0.65rem; border: 1px solid var(--border); border-radius: 6px; }
+@media (max-width: 760px) {
+  .workspace { grid-template-columns: 1fr; }
+  .workspace-nav { flex-direction: row; flex-wrap: wrap; border-right: 0; border-bottom: 1px solid var(--border); }
+}

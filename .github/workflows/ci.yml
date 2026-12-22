@@ -79,6 +79,57 @@ jobs:
       - run: npm run build
       - run: npm test
 
+  citizen-web:
+    name: citizen PWA build and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/citizen
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/citizen/package-lock.json
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+
+  android:
+    name: Android Field and Citizen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: android-actions/setup-android@v3
+      - name: Build and test Android Field
+        working-directory: apps/android
+        run: ./gradlew :field:assembleDebug :field:testDebugUnitTest
+
+  ios-source-contract:
+    name: iOS source contract
+    runs-on: macos-14
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify iOS source contracts
+        run: |
+          test -f apps/ios/Field/Sources/UI/TaskInboxView.swift
+          test -f apps/ios/Field/Sources/Network/SyncApi.swift
+          grep -q 'func acceptTask' apps/ios/Field/Sources/Network/SyncApi.swift
+
   python:
     name: pipelines tests
     runs-on: ubuntu-24.04

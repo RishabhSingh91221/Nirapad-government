@@ -16,9 +16,10 @@ import com.nirapad.field.ui.screens.EvidenceCaptureScreen
 import com.nirapad.field.ui.screens.MapScreen
 import com.nirapad.field.ui.screens.SettingsScreen
 import com.nirapad.field.ops.OperationsScreen
+import com.nirapad.field.ui.screens.TaskInboxScreen
 
 /** Screens the field app can show. Navigation is a single state value; there is no back stack. */
-enum class FieldScreen { Login, Mfa, Dashboard, NewObservation, SyncCentre, Map, Settings, Evidence, Operations }
+enum class FieldScreen { Login, Mfa, Dashboard, NewObservation, SyncCentre, Map, Settings, Evidence, Operations, Tasks }
 
 @Composable
 fun FieldApp() {
@@ -42,6 +43,7 @@ fun FieldApp() {
             onEvidence = { screen = FieldScreen.Evidence },
             onOperations = { screen = FieldScreen.Operations },
             onSettings = { screen = FieldScreen.Settings },
+            onTasks = { screen = FieldScreen.Tasks },
         )
         FieldScreen.NewObservation -> ObservationFormScreen(onDone = { screen = FieldScreen.Dashboard })
         FieldScreen.SyncCentre -> SyncCentreScreen(onBack = { screen = FieldScreen.Dashboard })
@@ -49,5 +51,6 @@ fun FieldApp() {
         FieldScreen.Settings -> SettingsScreen(onBack = { screen = FieldScreen.Dashboard })
         FieldScreen.Evidence -> EvidenceCaptureScreen(onDone = { screen = FieldScreen.Dashboard })
         FieldScreen.Operations -> OperationsScreen(onBack = { screen = FieldScreen.Dashboard })
+        FieldScreen.Tasks -> TaskInboxScreen(onBack = { screen = FieldScreen.Dashboard })
     }
 }
