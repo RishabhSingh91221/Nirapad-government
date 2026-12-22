@@ -1,0 +1,21 @@
+[package]
+name = "nirapad-audit-verifier"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "Standalone audit chain verifier. Depends only on nirapad-audit-core."
+
+[[bin]]
+name = "nirapad-audit-verify"
+path = "src/main.rs"
+
+[dependencies]
+nirapad-audit-core = { path = "../../crates/audit-core" }
+serde = { workspace = true }
+serde_json = { workspace = true }
+hex = { workspace = true }
+
+[lib]
+name = "nirapad_audit_verifier"
+path = "src/lib.rs"

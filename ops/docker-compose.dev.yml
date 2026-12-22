@@ -1,0 +1,46 @@
+# Local development only: PostGIS + API + worker
+services:
+  db:
+    image: postgis/postgis:16-3.4
+    environment:
+      POSTGRES_USER: nirapad
+      POSTGRES_PASSWORD: nirapad_dev
+      POSTGRES_DB: nirapad
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nirapad"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile
+    environment:
+      DATABASE_URL: postgres://nirapad:nirapad_dev@db:5432/nirapad
+      LISTEN_ADDR: 0.0.0.0:8080
+      NIRAPAD_ENV: development
+    ports:
+      - "8080:8080"
+    depends_on:
+      db:
+        condition: service_healthy
+
+  worker:
+    build:
+      context: ..
+      dockerfile: ops/Dockerfile
+    entrypoint: ["/app/nirapad-worker"]
+    environment:
+      DATABASE_URL: postgres://nirapad:nirapad_dev@db:5432/nirapad
+      NIRAPAD_ENV: development
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:

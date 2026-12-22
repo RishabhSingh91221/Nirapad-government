@@ -1,0 +1,60 @@
+[package]
+name = "nirapad-server"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+description = "NIRAPAD HTTP server and worker (modular monolith)"
+
+[[bin]]
+name = "nirapad-server"
+path = "src/main.rs"
+
+[[bin]]
+name = "nirapad-worker"
+path = "src/bin/worker.rs"
+
+[dependencies]
+flate2 = { version = "=1.0.30", default-features = false, features = ["rust_backend"] }
+nirapad-domain = { path = "../domain" }
+nirapad-audit-core = { path = "../audit-core" }
+axum = { workspace = true }
+tokio = { workspace = true }
+tower = { workspace = true }
+tower-http = { workspace = true }
+reqwest = { version = "0.11", default-features = false, features = ["rustls-tls"] }
+serde = { workspace = true }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true }
+thiserror = { workspace = true }
+anyhow = { workspace = true }
+sha2 = { workspace = true }
+hmac = "0.12"
+hex = { workspace = true }
+rand = { workspace = true }
+subtle = { workspace = true }
+base64 = { workspace = true }
+argon2 = { workspace = true }
+password-hash = { workspace = true }
+base64ct = { workspace = true }
+http = { workspace = true }
+
+async-trait = "0.1"
+tokio-postgres = { version = "0.7", features = ["with-serde_json-1"] }
+deadpool-postgres = "0.12"
+totp-rs = { version = "5", features = ["otpauth"] }
+aes-gcm = "0.10"
+webauthn-rs = { version = "0.5", features = ["danger-allow-state-serialisation"] }
+url = "2"
+schemars = "0.8"
+
+[dev-dependencies]
+nirapad-audit-verifier = { path = "../../tools/audit-verifier" }
+webauthn-authenticator-rs = { version = "0.5", features = ["softpasskey"] }
+webauthn-rs-proto = "0.5"
+totp-rs = { version = "5", features = ["otpauth"] }
+base64 = { workspace = true }
+tokio = { workspace = true, features = ["test-util", "macros"] }
+tower = { workspace = true, features = ["util"] }
+hyper = "0.14"

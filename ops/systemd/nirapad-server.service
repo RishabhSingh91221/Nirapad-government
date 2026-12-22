@@ -1,0 +1,21 @@
+[Unit]
+Description=NIRAPAD API server (Phase 0 shadow)
+After=network.target postgresql.service
+Requires=postgresql.service
+
+[Service]
+Type=simple
+User=nirapad
+Group=nirapad
+EnvironmentFile=-/etc/nirapad/server.env
+ExecStart=/usr/local/bin/nirapad-server
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/nirapad
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

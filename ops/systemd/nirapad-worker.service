@@ -1,0 +1,19 @@
+[Unit]
+Description=NIRAPAD background worker (Phase 0 shadow, no dispatch)
+After=network.target postgresql.service nirapad-server.service
+
+[Service]
+Type=simple
+User=nirapad
+Group=nirapad
+EnvironmentFile=-/etc/nirapad/server.env
+ExecStart=/usr/local/bin/nirapad-worker
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

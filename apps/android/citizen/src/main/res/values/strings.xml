@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NIRAPAD Citizen</string>
+    <string name="advisory_note">Advisories are for information. They do not change any official warning.</string>
+    <string name="sign_in">Sign in</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="sign_in_failed">Sign-in failed.</string>
+    <string name="home_title">NIRAPAD Citizen</string>
+    <string name="report_issue">Report a local issue</string>
+    <string name="my_reports">My reports</string>
+    <string name="guides">Preparedness guides</string>
+    <string name="emergency">Emergency contacts</string>
+    <string name="privacy">Privacy</string>
+    <string name="back">Back</string>
+    <string name="unit_id">Area code (unit ID)</string>
+    <string name="category">Category</string>
+    <string name="description">Describe what you saw</string>
+    <string name="submit">Submit report</string>
+    <string name="submitted">Report received. You can see its status under My reports.</string>
+    <string name="submit_failed">The report was not received. Try again.</string>
+    <string name="unit_required">Enter a valid area code.</string>
+    <string name="text_required">Describe the issue in at least 10 characters.</string>
+    <string name="guide_unverified">This guide could not be verified and is not shown.</string>
+    <string name="privacy_text">Reports are seen only by you and by authorised district staff. Your reports never change an official warning or an index.</string>
+</resources>

@@ -1,0 +1,10 @@
+{
+  "app.name": "NIRAPAD",
+  "mode.shadow": "Phase 0 Shadow",
+  "alert.approve": "Approve (shadow)",
+  "alert.reject": "Reject",
+  "sync.pending": "Pending",
+  "sync.accepted": "Accepted",
+  "sync.conflict": "Conflict",
+  "offline.banner": "You are offline. Observations will sync when connected."
+}

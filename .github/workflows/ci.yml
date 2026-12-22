@@ -1,0 +1,118 @@
+# NIRAPAD continuous integration (Phase 0 shadow).
+# Jobs: rust (PostgreSQL 16 with PostGIS), web (control-centre), python (pipelines),
+# i18n (catalogue parity), shadow (no-dispatch boundary).
+# The database passwords below belong to a throwaway service container created for each run.
+
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: rust tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: nirapad_owner
+          POSTGRES_PASSWORD: ci_owner_only
+          POSTGRES_DB: nirapad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nirapad_owner -d nirapad"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      # Owner role: migrations (crates/server/src/bin/migrate.rs and the test helpers).
+      TEST_MIGRATION_URL: postgres://nirapad_owner:ci_owner_only@localhost:5432/nirapad
+      # Runtime role: the application connects as nirapad_app, never as the owner.
+      TEST_DATABASE_URL: postgres://nirapad_app:ci_app_only@localhost:5432/nirapad
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev postgresql-client
+      - name: Pin Rust toolchain
+        # Cargo.lock resolves crates that need Rust 1.88 or newer; the root manifest still
+        # says rust-version 1.75, which is stale. 1.97.0 is the toolchain used locally.
+        uses: dtolnay/rust-toolchain@1.97.0
+      - name: Create runtime role
+        run: |
+          PGPASSWORD=ci_owner_only psql -h localhost -U nirapad_owner -d nirapad -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE nirapad_app LOGIN PASSWORD 'ci_app_only';"
+      - name: Run workspace tests
+        run: cargo test --workspace --locked
+
+  web:
+    name: control-centre build and tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web/control-centre
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/control-centre/package-lock.json
+      - run: npm ci
+      - run: npx tsc --noEmit
+      - run: npm run build
+      - run: npm test
+
+  python:
+    name: pipelines tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install "pytest==9.1.1"
+      - working-directory: pipelines
+        run: python -m pytest -q
+
+  i18n:
+    name: i18n catalogue parity
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 tools/check-i18n/check.py
+
+  shadow:
+    name: shadow boundary
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends pkg-config libssl-dev
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - run: cargo test -p nirapad-server --test shadow_boundary --locked

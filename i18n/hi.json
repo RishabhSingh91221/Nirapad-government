@@ -1,0 +1,10 @@
+{
+  "app.name": "निरापद",
+  "mode.shadow": "चरण ० छाया",
+  "alert.approve": "स्वीकृत (छाया)",
+  "alert.reject": "अस्वीकृत",
+  "sync.pending": "लंबित",
+  "sync.accepted": "स्वीकृत",
+  "sync.conflict": "संघर्ष",
+  "offline.banner": "आप ऑफ़लाइन हैं। कनेक्ट होने पर अवलोकन सिंक होंगे।"
+}

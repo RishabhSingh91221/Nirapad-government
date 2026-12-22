@@ -1,0 +1,45 @@
+//! NIRAPAD server library (modular monolith).
+//! Phase 0 shadow: no alert dispatch of any kind.
+
+pub mod alerts;
+pub mod api_bodies;
+pub mod app;
+pub mod audit;
+pub mod authz;
+pub mod breakglass;
+pub mod access_review;
+pub mod change;
+pub mod citizen;
+pub mod clock;
+pub mod config;
+pub mod db;
+pub mod drift;
+pub mod error;
+pub mod flags;
+pub mod geo;
+pub mod hazard;
+pub mod health;
+pub mod http;
+pub mod i18n;
+pub mod identity;
+pub mod incidents;
+pub mod index_store;
+pub mod ingest;
+pub mod jobs;
+pub mod killswitch;
+pub mod maps;
+pub mod media;
+pub mod metadata;
+pub mod metrics;
+pub mod middleware;
+pub mod notify;
+pub mod openapi;
+pub mod ops;
+pub mod outbox;
+pub mod privacy;
+pub mod recovery;
+pub mod reports;
+pub mod sources;
+pub mod storage;
+pub mod subsystems;
+pub mod sync;

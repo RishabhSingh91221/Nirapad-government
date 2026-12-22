@@ -1,0 +1,72 @@
+# Render blueprint for NIRAPAD (Phase 0 shadow). NOT DEPLOYED.
+#
+# Plans: the web service and the worker use the "starter" plan, because Render documents
+# preDeployCommand and background workers as paid-only. This conflicts with DEC-011 (no paid
+# service required). It is an open owner decision. The database uses the free plan, which
+# Render limits in duration.
+#
+# Secrets are declared with sync: false, so Render asks for each value in the dashboard.
+# Nothing secret is stored in this file.
+#
+# Database roles (migration 0003): DATABASE_URL is the runtime role nirapad_app.
+# MIGRATION_DATABASE_URL is the owner role and is used only by the release step.
+#
+# Release step: preDeployCommand runs /app/migrate before each new web deploy. A failed
+# migration stops the deploy, so the old version keeps serving.
+
+services:
+  - type: web
+    name: nirapad-api
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./ops/Dockerfile
+    dockerContext: .
+    healthCheckPath: /health/ready
+    preDeployCommand: /app/migrate
+    envVars:
+      - key: NIRAPAD_ENV
+        value: production
+      - key: LISTEN_ADDR
+        value: 0.0.0.0:8080
+      - key: DATABASE_URL
+        sync: false
+      - key: MIGRATION_DATABASE_URL
+        sync: false
+      - key: SESSION_SIGNING_KEY
+        sync: false
+      - key: AUDIT_CHECKPOINT_SECRET
+        sync: false
+      - key: TOTP_ENCRYPTION_KEY
+        sync: false
+      - key: LOGIN_LIMIT_KEY
+        sync: false
+      - key: WEBAUTHN_RP_ID
+        sync: false
+      - key: WEBAUTHN_ORIGIN
+        sync: false
+      - key: TRUSTED_PROXIES
+        sync: false
+
+  - type: worker
+    name: nirapad-worker
+    runtime: docker
+    plan: starter
+    dockerfilePath: ./ops/Dockerfile
+    dockerContext: .
+    dockerCommand: /app/nirapad-worker
+    envVars:
+      - key: NIRAPAD_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SIGNING_KEY
+        sync: false
+      - key: AUDIT_CHECKPOINT_SECRET
+        sync: false
+      - key: TOTP_ENCRYPTION_KEY
+        sync: false
+
+databases:
+  - name: nirapad-db
+    plan: free
+    postgresMajorVersion: "16"

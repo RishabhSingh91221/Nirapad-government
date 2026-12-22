@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NIRAPAD Field</string>
+    <string name="shadow_banner">Phase 0 shadow mode. No alerts are sent.</string>
+    <string name="login_title">Sign in</string>
+    <string name="username">Username</string>
+    <string name="password">Password</string>
+    <string name="sign_in">Sign in</string>
+    <string name="sign_in_failed">Sign-in failed. Check your details.</string>
+    <string name="enrolment_required">Your account needs enrolment. Contact your administrator.</string>
+    <string name="mfa_title">Verification code</string>
+    <string name="mfa_code">Code from your authenticator</string>
+    <string name="verify">Verify</string>
+    <string name="mfa_failed">The code was not accepted.</string>
+    <string name="dashboard_title">Field dashboard</string>
+    <string name="role_label">Role</string>
+    <string name="pending_count">Waiting to sync: %1$d</string>
+    <string name="new_observation">New observation</string>
+    <string name="sync_centre">Sync centre</string>
+    <string name="sign_out">Sign out</string>
+    <string name="observation_title">New observation</string>
+    <string name="unit_id">Unit ID</string>
+    <string name="water_level_m">Water level (metres)</string>
+    <string name="note">Note (optional)</string>
+    <string name="save">Save on this device</string>
+    <string name="saved_locally">Saved on this device. It will sync when online.</string>
+    <string name="unit_required">Enter a valid unit ID.</string>
+    <string name="number_required">Enter a number.</string>
+    <string name="out_of_range">Level must be between 0 and 200 metres.</string>
+    <string name="sync_title">Sync centre</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_queued">Sync started. It runs when the device is online.</string>
+    <string name="back">Back</string>
+    <string name="ops_locked">Operations screens need an operations role.</string>
+</resources>

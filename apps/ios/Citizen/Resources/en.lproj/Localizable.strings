@@ -1,0 +1,17 @@
+"advisory_note" = "Advisories are for information. They do not change any official warning.";
+"home_title" = "NIRAPAD Citizen";
+"report_issue" = "Report a local issue";
+"my_reports" = "My reports";
+"guides" = "Preparedness guides";
+"emergency" = "Emergency contacts";
+"privacy" = "Privacy";
+"unit_id" = "Area code (unit ID)";
+"category" = "Category";
+"description" = "Describe what you saw";
+"submit" = "Submit report";
+"submitted" = "Report received. You can see its status under My reports.";
+"submit_failed" = "The report was not received. Try again.";
+"unit_required" = "Enter a valid area code.";
+"text_required" = "Describe the issue in at least 10 characters.";
+"guide_unverified" = "No guide could be verified, so none is shown.";
+"privacy_text" = "Reports are seen only by you and by authorised district staff. Your reports never change an official warning or an index.";

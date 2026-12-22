@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">निरापद नागरिक</string>
+    <string name="advisory_note">परामर्श केवल जानकारी के लिए हैं। ये किसी आधिकारिक चेतावनी को नहीं बदलते।</string>
+    <string name="sign_in">साइन इन करें</string>
+    <string name="username">उपयोगकर्ता नाम</string>
+    <string name="password">पासवर्ड</string>
+    <string name="sign_in_failed">साइन इन विफल।</string>
+    <string name="home_title">निरापद नागरिक</string>
+    <string name="report_issue">स्थानीय समस्या दर्ज करें</string>
+    <string name="my_reports">मेरी रिपोर्ट</string>
+    <string name="guides">तैयारी मार्गदर्शिकाएँ</string>
+    <string name="emergency">आपातकालीन संपर्क</string>
+    <string name="privacy">गोपनीयता</string>
+    <string name="back">वापस</string>
+    <string name="unit_id">क्षेत्र कोड (इकाई आईडी)</string>
+    <string name="category">श्रेणी</string>
+    <string name="description">आपने क्या देखा, लिखें</string>
+    <string name="submit">रिपोर्ट भेजें</string>
+    <string name="submitted">रिपोर्ट प्राप्त हुई। स्थिति \"मेरी रिपोर्ट\" में देखें।</string>
+    <string name="submit_failed">रिपोर्ट प्राप्त नहीं हुई। फिर से प्रयास करें।</string>
+    <string name="unit_required">सही क्षेत्र कोड दर्ज करें।</string>
+    <string name="text_required">समस्या कम से कम 10 अक्षरों में लिखें।</string>
+    <string name="guide_unverified">यह मार्गदर्शिका सत्यापित नहीं हो सकी और नहीं दिखाई जा रही।</string>
+    <string name="privacy_text">रिपोर्ट केवल आप और अधिकृत जिला कर्मचारी देखते हैं। आपकी रिपोर्ट कभी किसी आधिकारिक चेतावनी या सूचकांक को नहीं बदलती।</string>
+</resources>

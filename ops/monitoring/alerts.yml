@@ -1,0 +1,27 @@
+groups:
+  - name: nirapad
+    rules:
+      - alert: OutboxBacklogAge
+        expr: nirapad_outbox_oldest_age_seconds > 600
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Outbox backlog older than 10 minutes
+      - alert: DeadLetters
+        expr: nirapad_outbox_dead_letters > 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: Outbox has dead letters
+      - alert: LoginFailures
+        expr: increase(nirapad_login_failures_total[15m]) > 50
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: Elevated login failures
+      - alert: AuditVerifierFailure
+        expr: nirapad_audit_verify_ok == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: Audit chain verification failed
