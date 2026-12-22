@@ -21,6 +21,10 @@ pub struct CreateUnitRequest {
     pub name_hi: String,
     pub level: String,
     pub parent_id: Option<i64>,
+    #[serde(default)]
+    pub valid_from_day: i32,
+    #[serde(default)]
+    pub valid_to_day: Option<i32>,
 }
 
 #[derive(Debug, Serialize)]
@@ -31,6 +35,8 @@ pub struct UnitResponse {
     pub name_hi: String,
     pub level: String,
     pub parent_id: Option<i64>,
+    pub valid_from_day: i32,
+    pub valid_to_day: Option<i32>,
 }
 
 fn to_response(u: &Unit) -> UnitResponse {
@@ -41,6 +47,8 @@ fn to_response(u: &Unit) -> UnitResponse {
         name_hi: u.name_hi.clone(),
         level: format!("{:?}", u.level).to_ascii_lowercase(),
         parent_id: u.parent_id,
+        valid_from_day: u.valid_from,
+        valid_to_day: u.valid_to,
     }
 }
 
@@ -57,8 +65,8 @@ pub async fn create_unit(
         name_hi: body.name_hi,
         level,
         parent_id: body.parent_id,
-        valid_from: 0,
-        valid_to: None,
+        valid_from: body.valid_from_day,
+        valid_to: body.valid_to_day,
     };
     let created = state.store.create_unit(unit).await.map_err(|e| match e {
         crate::geo::GeoError::DuplicateCode
@@ -66,6 +74,10 @@ pub async fn create_unit(
         | crate::geo::GeoError::DepthExceeded => ApiError::Conflict,
         crate::geo::GeoError::NotFound => ApiError::BadRequest("parent not found".into()),
         crate::geo::GeoError::InvalidLevel => ApiError::BadRequest("invalid level".into()),
+        crate::geo::GeoError::InvalidPeriod => ApiError::BadRequest("invalid validity period".into()),
+        crate::geo::GeoError::ParentPeriodMismatch => {
+            ApiError::BadRequest("validity period is outside the parent period".into())
+        }
         crate::geo::GeoError::Unavailable => ApiError::Unavailable,
     })?;
     Ok(Json(to_response(&created)))

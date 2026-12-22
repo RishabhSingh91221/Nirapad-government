@@ -16,6 +16,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ fun TaskInboxScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var tasks by remember { mutableStateOf<List<FieldTask>>(emptyList()) }
     var message by remember { mutableStateOf("Loading assigned work…") }
+    val actingOn = remember { mutableStateListOf<Long>() }
 
     suspend fun refresh() {
         try {
@@ -56,15 +58,20 @@ fun TaskInboxScreen(onBack: () -> Unit) {
                         if (task.instructions.isNotBlank()) Text(task.instructions)
                         if (task.status == "assigned") {
                             Button(onClick = {
+                                if (task.id in actingOn) return@Button
+                                actingOn.add(task.id)
                                 scope.launch {
                                     try {
                                         ApiClient.tasks.action(task.id, TaskActionRequest("accept"))
+                                        tasks = tasks.filterNot { it.id == task.id }
                                         refresh()
                                     } catch (_: Exception) {
                                         message = "Task acceptance was not acknowledged."
+                                    } finally {
+                                        actingOn.remove(task.id)
                                     }
                                 }
-                            }) { Text("Accept") }
+                            }, enabled = task.id !in actingOn) { Text("Accept") }
                         }
                     }
                 }

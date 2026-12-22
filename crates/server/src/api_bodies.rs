@@ -81,6 +81,44 @@ pub fn add_all(out: &mut Map<String, Value>) {
         "SourceOutcomeRequest",
         crate::http::sources::OutcomeBody
     );
+    body!(
+        out,
+        "SourceLicenseReviewRequest",
+        crate::http::sources::LicenseReviewBody
+    );
+    body!(
+        out,
+        "SourceLicenseReviewResponse",
+        crate::http::sources::LicenseReviewView
+    );
+    body!(out, "UploadRequest", crate::http::ingest::UploadRequest);
+    body!(out, "UploadResponse", crate::http::ingest::UploadResponse);
+    body!(
+        out,
+        "UploadReviewRequest",
+        crate::http::ingest::UploadReviewBody
+    );
+    body!(
+        out,
+        "UploadReviewDecision",
+        crate::ingest::store::UploadReviewDecision
+    );
+    body!(
+        out,
+        "UploadReviewHistory",
+        Vec<crate::ingest::store::UploadReviewDecision>
+    );
+    body!(
+        out,
+        "PublishUploadRequest",
+        crate::http::ingest::PublishBody
+    );
+    body!(
+        out,
+        "PublishUploadResponse",
+        crate::http::ingest::PublishResponse
+    );
+    body!(out, "DatasetLineage", crate::ingest::store::DatasetLineage);
     body!(out, "SourceView", crate::http::sources::SourceView);
     body!(
         out,
@@ -101,4 +139,14 @@ pub fn add_all(out: &mut Map<String, Value>) {
         crate::http::metadata::DependenciesResponse
     );
     body!(out, "StatusRecorded", crate::http::metadata::StatusRecorded);
+    body!(
+        out,
+        "DatasetActiveVersionRequest",
+        crate::http::ingest::ActiveVersionRequest
+    );
+    body!(
+        out,
+        "DatasetActiveVersionResponse",
+        crate::http::ingest::ActiveVersionResponse
+    );
 }

@@ -15,6 +15,8 @@
     <string name="dashboard_title">फ़ील्ड डैशबोर्ड</string>
     <string name="role_label">भूमिका</string>
     <string name="pending_count">सिंक होने की प्रतीक्षा में: %1$d</string>
+    <string name="conflict_count">समीक्षा आवश्यक: %1$d</string>
+    <string name="rejected_count">सर्वर ने अस्वीकार किया: %1$d</string>
     <string name="new_observation">नया अवलोकन</string>
     <string name="sync_centre">सिंक केंद्र</string>
     <string name="sign_out">साइन आउट</string>
@@ -24,6 +26,7 @@
     <string name="note">टिप्पणी (वैकल्पिक)</string>
     <string name="save">इस डिवाइस पर सहेजें</string>
     <string name="saved_locally">इस डिवाइस पर सहेजा गया। ऑनलाइन होने पर सिंक होगा।</string>
+    <string name="save_failed">इस डिवाइस पर सहेज नहीं सके।</string>
     <string name="unit_required">सही इकाई आईडी दर्ज करें।</string>
     <string name="number_required">एक संख्या दर्ज करें।</string>
     <string name="out_of_range">स्तर 0 से 200 मीटर के बीच होना चाहिए।</string>

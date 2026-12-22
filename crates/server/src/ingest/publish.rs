@@ -17,6 +17,8 @@ pub enum PublishError {
     NotStaged,
     #[error("uploader cannot publish own upload")]
     UploaderExcluded,
+    #[error("upload requires an approved steward review")]
+    ReviewRequired,
     #[error("no rows")]
     NoRows,
     #[error("classification refused")]
@@ -78,6 +80,13 @@ async fn check_publishable(
     if upload.uploader_id == req.publisher_id {
         return Err(PublishError::UploaderExcluded);
     }
+    if !store
+        .has_approved_upload_review(req.upload_id)
+        .await
+        .map_err(|_| PublishError::Unavailable)?
+    {
+        return Err(PublishError::ReviewRequired);
+    }
     if upload.row_count < 1 {
         return Err(PublishError::NoRows);
     }
@@ -129,6 +138,8 @@ pub async fn publish_version(
     check_publishable(store, &base).await?;
     let specs =
         crate::ingest::schema::spec_for(&req.dataset_code).ok_or(PublishError::UnknownDataset)?;
+    let schema_version = crate::ingest::schema::version_for(&req.dataset_code)
+        .ok_or(PublishError::UnknownDataset)?;
     let staged = store
         .staged_accepted(req.upload_id)
         .await
@@ -177,6 +188,7 @@ pub async fn publish_version(
             upload_id: req.upload_id,
             publisher_id: req.publisher_id,
             dataset_code: req.dataset_code,
+            schema_version,
             coverage_unit_id: req.coverage_unit_id,
             valid: req.valid,
             zone: req.zone,
@@ -214,6 +226,7 @@ mod tests {
         StagedUpload {
             id: 0,
             uploader_id: uploader,
+            source_id: None,
             filename: "x.csv".into(),
             content_sha256: format!("sha-{uploader}-{rows}"),
             byte_size: 100,
@@ -223,6 +236,13 @@ mod tests {
         }
     }
 
+    async fn approve(store: &MemoryIngestStore, upload_id: i64) {
+        store
+            .record_upload_review(upload_id, 2, "approved", "verified test import", test_now())
+            .await
+            .unwrap();
+    }
+
     #[tokio::test]
     async fn publish_ok() {
         let store = MemoryIngestStore::new();
@@ -230,6 +250,7 @@ mod tests {
             .create_upload(staged(1, DataClass::Internal, 5))
             .await
             .unwrap();
+        approve(&store, u.id).await;
         let p = publish_staged(
             &store,
             PublishRequest {
@@ -272,6 +293,7 @@ mod tests {
             .create_upload(staged(1, DataClass::Restricted, 5))
             .await
             .unwrap();
+        approve(&store, u.id).await;
         assert_eq!(
             publish_staged(
                 &store,
@@ -299,6 +321,7 @@ mod tests {
                 .stage_rows(u.id, "water_level_readings", vec![(1, reading_row())])
                 .await
                 .unwrap();
+            approve(&store, u.id).await;
             let record = publish_version(
                 &store,
                 PublishVersionRequest {
@@ -336,6 +359,7 @@ mod tests {
             .stage_rows(u.id, "water_level_readings", vec![(1, reading_row())])
             .await
             .unwrap();
+        approve(&store, u.id).await;
         let req = || PublishVersionRequest {
             upload_id: u.id,
             publisher_id: 2,

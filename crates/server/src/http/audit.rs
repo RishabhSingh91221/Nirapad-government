@@ -7,6 +7,30 @@ use crate::authz::enforce::AuthContext;
 use crate::error::ApiError;
 use crate::http::shadow_banner;
 
+async fn log_audit_access(
+    state: &AuditHttpState,
+    ctx: &AuthContext,
+    request_id: &crate::middleware::request_id::RequestId,
+    action: &str,
+) -> Result<(), ApiError> {
+    let occurred_at = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_err(|_| ApiError::Unavailable)?
+        .as_secs() as i64;
+    state
+        .store
+        .append(
+            &format!("account:{}", ctx.account_id),
+            action,
+            r#"{"kind":"audit_access"}"#,
+            &request_id.0,
+            occurred_at,
+        )
+        .await
+        .map_err(|_| ApiError::Unavailable)?;
+    Ok(())
+}
+
 #[derive(Clone)]
 pub struct AuditHttpState {
     pub store: Arc<dyn AuditStore>,
@@ -121,7 +145,10 @@ pub async fn append_event(
 
 pub async fn verify_chain(
     axum::Extension(state): axum::Extension<AuditHttpState>,
+    axum::Extension(ctx): axum::Extension<AuthContext>,
+    axum::Extension(request_id): axum::Extension<crate::middleware::request_id::RequestId>,
 ) -> Result<Json<VerifyResponse>, ApiError> {
+    log_audit_access(&state, &ctx, &request_id, "audit.access.verify").await?;
     let valid = state.store.verify().await.is_ok();
     let length = state.store.len().await.map_err(|_| ApiError::Unavailable)?;
     Ok(Json(VerifyResponse {
@@ -133,8 +160,11 @@ pub async fn verify_chain(
 
 pub async fn search(
     axum::Extension(state): axum::Extension<AuditHttpState>,
+    axum::Extension(ctx): axum::Extension<AuthContext>,
+    axum::Extension(request_id): axum::Extension<crate::middleware::request_id::RequestId>,
     axum::extract::Query(q): axum::extract::Query<AuditSearchQuery>,
 ) -> Result<Json<AuditSearchResponse>, ApiError> {
+    log_audit_access(&state, &ctx, &request_id, "audit.access.search").await?;
     let records = state
         .pg
         .search(
@@ -165,7 +195,10 @@ pub async fn search(
 
 pub async fn export_evidence(
     axum::Extension(state): axum::Extension<AuditHttpState>,
+    axum::Extension(ctx): axum::Extension<AuthContext>,
+    axum::Extension(request_id): axum::Extension<crate::middleware::request_id::RequestId>,
 ) -> Result<Json<AuditEvidenceBundle>, ApiError> {
+    log_audit_access(&state, &ctx, &request_id, "audit.access.export").await?;
     let records = state
         .pg
         .all_records()
@@ -174,6 +207,7 @@ pub async fn export_evidence(
     if records.is_empty() {
         return Err(ApiError::BadRequest("audit chain is empty".into()));
     }
+    nirapad_audit_core::verify_chain(&records).map_err(|_| ApiError::Unavailable)?;
     let first = records.first().map(|r| r.event.seq).unwrap_or(1);
     let last = records.last().map(|r| r.event.seq).unwrap_or(first);
     let head = records.last().map(|r| r.hash.as_str()).unwrap_or("");
@@ -221,8 +255,8 @@ pub async fn place_hold(
     }
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_secs() as i64)
-        .unwrap_or(0);
+        .map_err(|_| ApiError::Unavailable)?
+        .as_secs() as i64;
     let c = state.db.get().await.map_err(|_| ApiError::Unavailable)?;
     let row = c
         .query_one(

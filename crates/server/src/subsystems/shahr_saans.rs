@@ -1,6 +1,8 @@
 //! SHAHR-SAANS service: urban observations and stress.
 
-use nirapad_domain::subsystems::shahr_saans::{stress, UrbanObservation, UrbanStress};
+use nirapad_domain::subsystems::shahr_saans::{
+    assess, stress, UrbanAssessment, UrbanObservation, UrbanStress,
+};
 use std::sync::Mutex;
 
 pub struct ShahrSaansService {
@@ -34,6 +36,19 @@ impl ShahrSaansService {
             .rev()
             .find(|o| o.unit_id == unit_id)
             .map(|o| (o.clone(), stress(o)))
+    }
+
+    pub fn latest_assessment_for(
+        &self,
+        unit_id: i64,
+    ) -> Option<(UrbanObservation, UrbanAssessment)> {
+        self.obs
+            .lock()
+            .expect("lock")
+            .iter()
+            .rev()
+            .find(|o| o.unit_id == unit_id)
+            .map(|o| (o.clone(), assess(o)))
     }
 }
 

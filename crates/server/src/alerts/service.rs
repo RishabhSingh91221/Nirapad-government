@@ -25,8 +25,8 @@ pub enum AlertServiceError {
 pub trait AlertStore: Send + Sync {
     async fn create_draft(&self, alert: ShadowAlert) -> Result<ShadowAlert, AlertServiceError>;
     async fn get(&self, id: i64) -> Result<ShadowAlert, AlertServiceError>;
-    /// Sets a state. Refuses `ApprovedShadow`: that state is reached only through
-    /// `record_approval`, which applies the two-person rule (defect M2).
+    /// Sets a lifecycle state. Review outcomes can only be written by their audited
+    /// `record_approval` / `record_rejection` paths.
     async fn set_state(&self, id: i64, state: AlertState) -> Result<(), AlertServiceError>;
     async fn add_approver(&self, id: i64, approver_id: i64) -> Result<Vec<i64>, AlertServiceError>;
     async fn approvers(&self, id: i64) -> Result<Vec<i64>, AlertServiceError>;
@@ -37,6 +37,13 @@ pub trait AlertStore: Send + Sync {
         &self,
         id: i64,
         approver_id: i64,
+    ) -> Result<ShadowAlert, AlertServiceError>;
+    /// Atomically record a review rejection and its reason before transitioning state.
+    async fn record_rejection(
+        &self,
+        id: i64,
+        reviewer_id: i64,
+        reason: &str,
     ) -> Result<ShadowAlert, AlertServiceError>;
 }
 
@@ -67,6 +74,7 @@ pub fn approval_step(
 pub struct MemoryAlertStore {
     alerts: Mutex<HashMap<i64, ShadowAlert>>,
     approvals: Mutex<HashMap<i64, Vec<i64>>>,
+    rejections: Mutex<HashMap<i64, Vec<(i64, String)>>>,
     next_id: Mutex<i64>,
 }
 
@@ -88,6 +96,10 @@ impl AlertStore for MemoryAlertStore {
             .expect("a")
             .insert(alert.id, alert.clone());
         self.approvals.lock().expect("ap").insert(alert.id, vec![]);
+        self.rejections
+            .lock()
+            .expect("r")
+            .insert(alert.id, vec![]);
         Ok(alert)
     }
 
@@ -101,9 +113,9 @@ impl AlertStore for MemoryAlertStore {
     }
 
     async fn set_state(&self, id: i64, state: AlertState) -> Result<(), AlertServiceError> {
-        if state == AlertState::ApprovedShadow {
+        if matches!(state, AlertState::ApprovedShadow | AlertState::Rejected) {
             return Err(AlertServiceError::Approval(
-                "approval must be recorded through record_approval".into(),
+                "approval and rejection must be recorded through their review methods".into(),
             ));
         }
         let mut map = self.alerts.lock().expect("a");
@@ -138,13 +150,65 @@ impl AlertStore for MemoryAlertStore {
         // One critical section covers read, rule, record and transition.
         let mut alerts = self.alerts.lock().expect("a");
         let mut approvals = self.approvals.lock().expect("ap");
+        let rejections = self.rejections.lock().expect("r");
         let alert = alerts.get_mut(&id).ok_or(AlertServiceError::NotFound)?;
         let list = approvals.get_mut(&id).ok_or(AlertServiceError::NotFound)?;
+        if rejections.get(&id).is_some_and(|recorded| {
+            recorded
+                .iter()
+                .any(|(reviewer, _)| *reviewer == approver_id)
+        }) {
+            return Err(AlertServiceError::Approval(
+                "reviewer already recorded a decision".into(),
+            ));
+        }
         let next = approval_step(alert, list, approver_id)?;
         if !list.contains(&approver_id) {
             list.push(approver_id);
         }
         alert.state = next;
+        Ok(alert.clone())
+    }
+
+    async fn record_rejection(
+        &self,
+        id: i64,
+        reviewer_id: i64,
+        reason: &str,
+    ) -> Result<ShadowAlert, AlertServiceError> {
+        let mut alerts = self.alerts.lock().expect("a");
+        let approvals = self.approvals.lock().expect("ap");
+        let mut rejections = self.rejections.lock().expect("r");
+        let alert = alerts.get_mut(&id).ok_or(AlertServiceError::NotFound)?;
+        if alert.state != AlertState::PendingApproval {
+            return Err(AlertServiceError::NotPending);
+        }
+        if reviewer_id <= 0 || reviewer_id == alert.requester_id {
+            return Err(AlertServiceError::Approval(
+                "requester cannot reject own alert".into(),
+            ));
+        }
+        if approvals
+            .get(&id)
+            .is_some_and(|recorded| recorded.contains(&reviewer_id))
+            || rejections.get(&id).is_some_and(|recorded| {
+                recorded
+                    .iter()
+                    .any(|(reviewer, _)| *reviewer == reviewer_id)
+            })
+        {
+            return Err(AlertServiceError::Approval(
+                "reviewer already recorded a decision".into(),
+            ));
+        }
+        if reason.trim().is_empty() {
+            return Err(AlertServiceError::RejectReasonRequired);
+        }
+        rejections
+            .get_mut(&id)
+            .ok_or(AlertServiceError::NotFound)?
+            .push((reviewer_id, reason.to_owned()));
+        alert.state = AlertState::Rejected;
         Ok(alert.clone())
     }
 }
@@ -186,17 +250,9 @@ impl AlertService {
         if reason.trim().is_empty() {
             return Err(AlertServiceError::RejectReasonRequired);
         }
-        let alert = store.get(alert_id).await?;
-        if alert.state != AlertState::PendingApproval {
-            return Err(AlertServiceError::NotPending);
-        }
-        if approver_id == alert.requester_id {
-            return Err(AlertServiceError::Approval(
-                "requester cannot reject own alert".into(),
-            ));
-        }
-        store.set_state(alert_id, AlertState::Rejected).await?;
-        store.get(alert_id).await
+        store
+            .record_rejection(alert_id, approver_id, reason)
+            .await
     }
 }
 

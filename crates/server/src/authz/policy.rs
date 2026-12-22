@@ -177,6 +177,55 @@ pub static ROUTE_POLICY: &[PolicyEntry] = &[
         step_up: StepUp::Required,
         public: false,
     },
+    PolicyEntry {
+        method: "POST",
+        path: "/v1/uploads/:id/review",
+        roles: &[Role::DataSteward],
+        step_up: StepUp::Required,
+        public: false,
+    },
+    PolicyEntry {
+        method: "GET",
+        path: "/v1/uploads/:id/reviews",
+        roles: &[Role::DataSteward, Role::DomainAdmin, Role::Auditor],
+        step_up: StepUp::None,
+        public: false,
+    },
+    PolicyEntry {
+        method: "GET",
+        path: "/v1/uploads/:id/quarantine",
+        roles: &[Role::DataSteward, Role::DomainAdmin, Role::Auditor],
+        step_up: StepUp::None,
+        public: false,
+    },
+    PolicyEntry {
+        method: "GET",
+        path: "/v1/datasets/:code/schema",
+        roles: &[Role::DataSteward, Role::DomainAdmin, Role::Auditor],
+        step_up: StepUp::None,
+        public: false,
+    },
+    PolicyEntry {
+        method: "GET",
+        path: "/v1/datasets/:code/active-version",
+        roles: &[Role::DataSteward, Role::DomainAdmin, Role::Auditor],
+        step_up: StepUp::None,
+        public: false,
+    },
+    PolicyEntry {
+        method: "POST",
+        path: "/v1/datasets/:code/active-version",
+        roles: &[Role::DomainAdmin],
+        step_up: StepUp::Required,
+        public: false,
+    },
+    PolicyEntry {
+        method: "GET",
+        path: "/v1/datasets/:code/versions/:version/lineage",
+        roles: &[Role::DataSteward, Role::DomainAdmin, Role::Auditor],
+        step_up: StepUp::None,
+        public: false,
+    },
     // Hazards
     PolicyEntry {
         method: "POST",
@@ -922,8 +971,8 @@ pub static ROUTE_POLICY: &[PolicyEntry] = &[
         public: false,
     },
     // Reply 4 and 5: acquisition sources, ingest metadata, ontology, dependencies, catalogue,
-    // notifications (shadow). None of these routes needs a fresh passkey: they change registry
-    // rows, never send anything, and every write is recorded.
+    // notifications (shadow). License approval is separately step-up protected because it gates
+    // whether source data may be published.
     PolicyEntry {
         method: "GET",
         path: "/v1/sources",
@@ -943,6 +992,13 @@ pub static ROUTE_POLICY: &[PolicyEntry] = &[
         path: "/v1/sources/:id/outcome",
         roles: &[Role::DataSteward, Role::DomainAdmin],
         step_up: StepUp::None,
+        public: false,
+    },
+    PolicyEntry {
+        method: "POST",
+        path: "/v1/sources/:id/license",
+        roles: &[Role::DomainAdmin],
+        step_up: StepUp::Required,
         public: false,
     },
     PolicyEntry {
@@ -1042,6 +1098,51 @@ fn path_matches(pattern: &str, path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
+
+    const M1_STEP_UP_ACTIONS: &[(&str, &str)] = &[
+        ("POST", "/v1/auth/passkeys/:id/revoke"),
+        ("POST", "/v1/geo/units"),
+        ("POST", "/v1/uploads/:id/publish"),
+        ("POST", "/v1/uploads/:id/review"),
+        ("POST", "/v1/datasets/:code/active-version"),
+        ("POST", "/v1/sources/:id/license"),
+        ("POST", "/v1/hazard/thresholds/:id/approve"),
+        ("POST", "/v1/alerts/:id/approve"),
+        ("POST", "/v1/alerts/:id/reject"),
+        ("POST", "/v1/audit/events"),
+        ("POST", "/v1/audit/verify"),
+        ("GET", "/v1/audit/search"),
+        ("GET", "/v1/audit/evidence/export"),
+        ("POST", "/v1/audit/legal-holds"),
+        ("POST", "/v1/public/services"),
+        ("POST", "/v1/maps/packages/:id/publish"),
+        ("POST", "/v1/subsystems/prativedan/export"),
+        ("POST", "/v1/reports/publications"),
+        ("POST", "/v1/reports/publications/:id/publish"),
+        ("POST", "/v1/index/weights/:version/approve"),
+        ("POST", "/v1/incidents/:id/close"),
+        ("POST", "/v1/drift/baselines/:id/approve"),
+        ("POST", "/v1/uploads/:id/quality-exception"),
+        ("POST", "/v1/break-glass/:id/approve"),
+        ("POST", "/v1/auth/recovery/issue"),
+        ("POST", "/v1/privacy/erasures/:user_id"),
+        ("POST", "/v1/privacy/retention"),
+        ("POST", "/v1/access-reviews"),
+        ("POST", "/v1/access-reviews/items/:id/decision"),
+        ("POST", "/v1/changes/:id/approve"),
+        ("POST", "/v1/changes/:id/reject"),
+        ("POST", "/v1/changes/:id/schedule"),
+        ("POST", "/v1/changes/:id/apply"),
+        ("POST", "/v1/changes/:id/rollback"),
+        ("POST", "/v1/killswitch"),
+        ("POST", "/v1/killswitch/:id/lift"),
+        ("POST", "/v1/field/tasks"),
+        ("POST", "/v1/field/conflicts/:id/resolve"),
+        ("POST", "/v1/service-identities"),
+        ("POST", "/v1/service-identities/:id/revoke"),
+        ("POST", "/v1/analytics/scientific-runs"),
+    ];
 
     #[test]
     fn table_completeness_known_routes() {
@@ -1057,6 +1158,17 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn m1_step_up_matrix_matches_every_sensitive_route() {
+        let declared: BTreeSet<_> = M1_STEP_UP_ACTIONS.iter().copied().collect();
+        let configured: BTreeSet<_> = RoutePolicy::all()
+            .iter()
+            .filter(|entry| entry.step_up == StepUp::Required)
+            .map(|entry| (entry.method, entry.path))
+            .collect();
+        assert_eq!(configured, declared, "M1 high-impact action matrix drifted");
     }
 
     #[test]

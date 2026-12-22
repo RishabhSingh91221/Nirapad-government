@@ -12,21 +12,41 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.nirapad.field.evidence.EvidenceFiles
-import android.net.Uri
-import java.io.File
+import com.nirapad.field.evidence.EncryptedEvidence
+import com.nirapad.field.evidence.PhotoCapture
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @Composable
 fun EvidenceCaptureScreen(onDone: () -> Unit) {
     val context = LocalContext.current
-    var pendingUri by remember { mutableStateOf<Uri?>(null) }
-    var captured by remember { mutableStateOf<Uri?>(null) }
+    val scope = rememberCoroutineScope()
+    var pendingCapture by remember { mutableStateOf<PhotoCapture?>(null) }
+    var captured by remember { mutableStateOf<EncryptedEvidence?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
     val camera = rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()) { ok ->
-        if (ok) captured = pendingUri
+        val capture = pendingCapture
+        pendingCapture = null
+        if (ok && capture != null) {
+            scope.launch {
+                message = "Encrypting evidence…"
+                try {
+                    captured = withContext(Dispatchers.IO) { EvidenceFiles.encryptPhoto(context, capture) }
+                    message = "Evidence encrypted and saved on this device."
+                } catch (_: Exception) {
+                    message = "Evidence could not be secured."
+                }
+            }
+        } else {
+            capture?.file?.delete()
+        }
     }
 
     Column(
@@ -34,18 +54,17 @@ fun EvidenceCaptureScreen(onDone: () -> Unit) {
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text("Evidence photo")
-        Text("Photos stay on this device until the media upload is available.")
+        Text("Photos are encrypted on this device and are not uploaded.")
         Button(onClick = {
-            val uri = EvidenceFiles.newPhotoUri(context)
-            pendingUri = uri
-            camera.launch(uri)
+            val capture = EvidenceFiles.newPhotoCapture(context)
+            pendingCapture = capture
+            camera.launch(capture.uri)
         }) { Text("Take photo") }
-        captured?.let { uri ->
-            val path = uri.path
-            val sha = path?.let { EvidenceFiles.sha256(File(it)) }
-            Text("Photo saved on this device.")
-            sha?.let { Text("SHA-256: $it") }
+        captured?.let { evidence ->
+            Text("Evidence ID: ${evidence.id}")
+            Text("SHA-256: ${evidence.sha256}")
         }
+        message?.let { Text(it) }
         Button(onClick = onDone) { Text("Back") }
     }
 }

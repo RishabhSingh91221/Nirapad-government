@@ -21,6 +21,10 @@ use crate::identity::{hash_token, sessions};
 pub const CSRF_HEADER: &str = "x-csrf-token";
 pub const STEP_UP_WINDOW_SECS: i64 = 300;
 
+fn step_up_is_fresh(step_up_at: Option<i64>, now: i64) -> bool {
+    step_up_at.is_some_and(|at| at <= now && now.saturating_sub(at) <= STEP_UP_WINDOW_SECS)
+}
+
 /// Routes a session that has not yet completed MFA may reach. Nothing else.
 const PENDING_MFA_ROUTES: &[(&str, &str)] = &[
     ("POST", "/v1/auth/mfa"),
@@ -147,15 +151,30 @@ async fn gate(req: Request<Body>, next: Next<Body>) -> Result<Response, ApiError
     }
 
     if entry.step_up == StepUp::Required {
-        // A step-up counts only for the route it was issued for, inside the window, once.
+        // A step-up counts only for its route, inside the window, and is consumed atomically.
         let expected = format!("{} {}", entry.method, entry.path);
-        let fresh = matches!(rec.step_up_at, Some(t) if now - t <= STEP_UP_WINDOW_SECS);
-        if !fresh || rec.step_up_action.as_deref() != Some(expected.as_str()) {
+        let Some(step_up_at) = rec.step_up_at else {
+            return Err(ApiError::StepUpRequired);
+        };
+        if !step_up_is_fresh(Some(step_up_at), now) {
             return Err(ApiError::StepUpRequired);
         }
-        sessions::clear_step_up(&st.db, rec.id)
-            .await
-            .map_err(|_| ApiError::Unavailable)?;
+        if rec.step_up_action.as_deref() != Some(expected.as_str()) {
+            return Err(ApiError::StepUpRequired);
+        }
+        let consumed = sessions::consume_step_up(
+            &st.db,
+            rec.id,
+            step_up_at,
+            &expected,
+            now,
+            STEP_UP_WINDOW_SECS,
+        )
+        .await
+        .map_err(|_| ApiError::Unavailable)?;
+        if !consumed {
+            return Err(ApiError::StepUpRequired);
+        }
     }
 
     if elevated {
@@ -180,6 +199,15 @@ async fn gate(req: Request<Body>, next: Next<Body>) -> Result<Response, ApiError
 mod tests {
     use super::*;
     use axum::http::HeaderValue;
+
+    #[test]
+    fn step_up_freshness_is_non_future_and_bounded_to_five_minutes() {
+        assert!(step_up_is_fresh(Some(1_000), 1_000));
+        assert!(step_up_is_fresh(Some(1_000), 1_000 + STEP_UP_WINDOW_SECS));
+        assert!(!step_up_is_fresh(Some(999), 1_000 + STEP_UP_WINDOW_SECS));
+        assert!(!step_up_is_fresh(Some(1_001), 1_000));
+        assert!(!step_up_is_fresh(None, 1_000));
+    }
 
     #[test]
     fn bearer_parsed() {

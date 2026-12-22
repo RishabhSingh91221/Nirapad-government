@@ -29,10 +29,12 @@ struct SyncRequest: Codable {
 struct ItemResult: Codable {
     let clientId: String
     let status: String
+    let reason: String?
 
     enum CodingKeys: String, CodingKey {
         case clientId = "client_id"
         case status
+        case reason
     }
 }
 

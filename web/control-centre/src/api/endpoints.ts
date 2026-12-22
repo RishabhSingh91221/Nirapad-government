@@ -59,6 +59,8 @@ export type UnitResponse = {
   name_hi: string;
   level: GeoLevel;
   parent_id: number | null;
+  valid_from_day: number;
+  valid_to_day: number | null;
 };
 
 export type PackageResponse = {
@@ -109,7 +111,7 @@ export type EvaluateResponse = { unit_id: number; from_state: string; to_state: 
 export type CurrentIndexResponse = { version: number | null; status: string | null };
 export type CatalogueResponse = {
   count: number;
-  subsystems: { id: string; group: "analytical" | "control" | "platform" }[];
+  subsystems: { id: string; group: "analytical" | "control" | "field" | "platform" }[];
 };
 export type PasskeyListResponse = {
   passkeys: { id: number; created_at: number; last_used_at: number | null }[];
@@ -190,6 +192,8 @@ export const api = {
     name_hi: string;
     level: GeoLevel;
     parent_id: number | null;
+    valid_from_day: number;
+    valid_to_day: number | null;
   }) => apiPost<UnitResponse>("/v1/geo/units", body),
 
   uploadStage: (body: {

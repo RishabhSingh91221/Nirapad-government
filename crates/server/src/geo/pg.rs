@@ -56,17 +56,21 @@ impl GeoStore for PgGeoStore {
     }
 
     async fn create_unit(&self, unit: Unit) -> Result<Unit, GeoError> {
-        let c = self.conn().await?;
+        if !unit.has_valid_period() {
+            return Err(GeoError::InvalidPeriod);
+        }
         let level_name = level_str(unit.level);
         if let Some(parent) = unit.parent_id {
             // The parent must exist and the new unit must not close a cycle.
-            let parents = self.parent_map().await?;
-            if !parents.contains_key(&parent) {
-                return Err(GeoError::NotFound);
+            let parent_unit = self.get_unit(parent).await?;
+            if !unit.period_is_within(&parent_unit) {
+                return Err(GeoError::ParentPeriodMismatch);
             }
+            let parents = self.parent_map().await?;
             let provisional = parents.keys().copied().max().unwrap_or(0) + 1;
             detect_cycle(provisional, parent, &parents).map_err(scope_err)?;
         }
+        let c = self.conn().await?;
         let row = c
             .query_one(
                 "INSERT INTO geo_units (code, name_en, name_hi, level, parent_id, valid_from, valid_to)

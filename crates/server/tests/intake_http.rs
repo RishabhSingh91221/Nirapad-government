@@ -534,7 +534,46 @@ async fn catalogue_search_refuses_an_empty_query_and_ranks_exact_code_matches_fi
 
 // ---- publication: recalculation order, and XLSX carried end to end ---------------------------
 
-async fn publish_csv(h: &Harness, uploader: &str, publisher: &str, csv: &str) -> (i64, Value) {
+async fn licensed_source(h: &Harness, registrar: &str, reviewer: &str) -> i64 {
+    let (status, source) = send(
+        &h.app,
+        "POST",
+        "/v1/sources",
+        registrar,
+        Some(json!({
+            "code": format!("intake_source_{}", tag()),
+            "kind": "file_drop",
+            "stale_after_secs": 3600
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    let source_id = source["id"].as_i64().unwrap();
+    step_up(h, reviewer, "POST /v1/sources/:id/license").await;
+    let (status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/sources/{source_id}/license"),
+        reviewer,
+        Some(json!({
+            "dataset_code": "water_level_readings",
+            "license_ref": "LIC-TEST",
+            "evidence_ref": "https://evidence.test/intake",
+            "status": "approved"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    source_id
+}
+
+async fn publish_csv(
+    h: &Harness,
+    uploader: &str,
+    publisher: &str,
+    csv: &str,
+    source_id: i64,
+) -> (i64, Value) {
     let content = STANDARD.encode(csv);
     let (s, up) = send(
         &h.app,
@@ -543,12 +582,26 @@ async fn publish_csv(h: &Harness, uploader: &str, publisher: &str, csv: &str) ->
         uploader,
         Some(json!({
             "filename": format!("rec{}.csv", tag()),
-            "content_base64": content, "classification": "internal"
+            "content_base64": content, "classification": "internal",
+            "source_id": source_id
         })),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{up}");
     let id = up["id"].as_i64().unwrap();
+    step_up(h, publisher, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{id}/review"),
+        publisher,
+        Some(json!({
+            "decision": "approved",
+            "reason": "verified intake fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(h, publisher, "POST /v1/uploads/:id/publish").await;
     let (s, published) = send(
         &h.app,
@@ -566,6 +619,7 @@ async fn publish_csv(h: &Harness, uploader: &str, publisher: &str, csv: &str) ->
 async fn publish_response_lists_dependent_datasets_in_recalculation_order() {
     let h = setup().await;
     let (_, admin) = session_for(&h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(&h, &[Role::DomainAdmin]).await;
     let (_, steward_a) = session_for(&h, &[Role::DataSteward]).await;
     let (_, steward_b) = session_for(&h, &[Role::DataSteward]).await;
 
@@ -579,12 +633,13 @@ async fn publish_response_lists_dependent_datasets_in_recalculation_order() {
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{body}");
+    let source_id = licensed_source(&h, &admin, &reviewer).await;
 
     let csv = format!(
         "unit_code,level_m,observed_on\nRC{},1.2,2024-06-01\n",
         tag()
     );
-    let (_, published) = publish_csv(&h, &steward_a, &steward_b, &csv).await;
+    let (_, published) = publish_csv(&h, &steward_a, &steward_b, &csv, source_id).await;
     assert_eq!(published["status"], json!("published"));
     let order = published["recalculation_order"].as_array().expect("order");
     assert!(
@@ -596,8 +651,11 @@ async fn publish_response_lists_dependent_datasets_in_recalculation_order() {
 #[tokio::test]
 async fn xlsx_upload_is_published_with_its_date_cells_converted() {
     let h = setup().await;
+    let (_, registrar) = session_for(&h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(&h, &[Role::DomainAdmin]).await;
     let (_, steward_a) = session_for(&h, &[Role::DataSteward]).await;
     let (_, steward_b) = session_for(&h, &[Role::DataSteward]).await;
+    let source_id = licensed_source(&h, &registrar, &reviewer).await;
     let unit = format!("XL{}", tag());
     // 45444 is 2024-06-01 in the 1900 date system, in a date-styled cell.
     let file = xlsx_bytes(&["Readings", "Notes"], "45444", &unit);
@@ -609,7 +667,8 @@ async fn xlsx_upload_is_published_with_its_date_cells_converted() {
         &steward_a,
         Some(json!({
             "filename": format!("readings{}.xlsx", tag()),
-            "content_base64": STANDARD.encode(&file), "classification": "internal"
+            "content_base64": STANDARD.encode(&file), "classification": "internal",
+            "source_id": source_id
         })),
     )
     .await;
@@ -638,6 +697,19 @@ async fn xlsx_upload_is_published_with_its_date_cells_converted() {
         "serial no longer present: {staged}"
     );
 
+    step_up(&h, &steward_b, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{id}/review"),
+        &steward_b,
+        Some(json!({
+            "decision": "approved",
+            "reason": "verified xlsx fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(&h, &steward_b, "POST /v1/uploads/:id/publish").await;
     let (s, published) = send(
         &h.app,
@@ -720,9 +792,12 @@ async fn xlsx_without_a_styles_part_keeps_numbers_as_written() {
 #[tokio::test]
 async fn known_as_of_is_the_ingestion_time_on_publish_and_on_the_read_route() {
     let h = setup().await;
+    let (_, registrar) = session_for(&h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(&h, &[Role::DomainAdmin]).await;
     let (_, steward_a) = session_for(&h, &[Role::DataSteward]).await;
     let (_, steward_b) = session_for(&h, &[Role::DataSteward]).await;
     let (_, admin) = session_for(&h, &[Role::Admin]).await;
+    let source_id = licensed_source(&h, &registrar, &reviewer).await;
     let csv = format!(
         "unit_code,level_m,observed_on\nKA{},1.2,2024-06-01\n",
         tag()
@@ -731,7 +806,7 @@ async fn known_as_of_is_the_ingestion_time_on_publish_and_on_the_read_route() {
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
         .as_secs() as i64;
-    let (_, published) = publish_csv(&h, &steward_a, &steward_b, &csv).await;
+    let (_, published) = publish_csv(&h, &steward_a, &steward_b, &csv, source_id).await;
     let after = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()

@@ -15,6 +15,8 @@
     <string name="dashboard_title">Field dashboard</string>
     <string name="role_label">Role</string>
     <string name="pending_count">Waiting to sync: %1$d</string>
+    <string name="conflict_count">Needs review: %1$d</string>
+    <string name="rejected_count">Rejected by server: %1$d</string>
     <string name="new_observation">New observation</string>
     <string name="sync_centre">Sync centre</string>
     <string name="sign_out">Sign out</string>
@@ -24,6 +26,7 @@
     <string name="note">Note (optional)</string>
     <string name="save">Save on this device</string>
     <string name="saved_locally">Saved on this device. It will sync when online.</string>
+    <string name="save_failed">Could not save on this device.</string>
     <string name="unit_required">Enter a valid unit ID.</string>
     <string name="number_required">Enter a number.</string>
     <string name="out_of_range">Level must be between 0 and 200 metres.</string>

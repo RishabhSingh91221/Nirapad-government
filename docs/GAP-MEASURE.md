@@ -108,17 +108,29 @@ each reply; the next reply starts by re-running the gates and updating Section 2
   Defect H3 checked: no demo seeding found; open until a startup test records it. Gates green
   (404 tests).
 - Reply A (close-out of replies 3 to 5): HTTP role and step-up tests for change and kill switch routes (5 tests); PostgreSQL tests for sources, ontology, dependency lock 7102, valid window and zone, shadow notifications (11 tests); HTTP tests for inspect, notifications, catalogue search, publish recalculation order and XLSX end to end (8 tests); XLSX date conversion with style flags and the 1904 limitation (5 domain tests); migration 0028 revokes runtime UPDATE and DELETE on append-only logs. Gates: 509 passed, 0 failed.
-- Reply 2, still open: G24 persistence and routes, G33 kill switch and scoped stop, M1 step-up
-  default check, H5 media wiring to R2 (needs an object-store test double or endpoint), M3 and G36
-  mail transport, M4 render blueprint check, L9 failed sign-in email hashing.
+- Reply 2 carry-over at that checkpoint: G24 persistence and routes, G33 kill switch and scoped
+  stop, H5 media wiring to R2 (needs an object-store test double or endpoint), M3 and G36 mail
+  transport, M4 render blueprint check, L9 failed sign-in email hashing. M1 is closed in v8.1
+  WP-0 below.
 
 ## Counts
 
 Recorded for items A5 and A6 (reply C). The test `crates/server/tests/count_drift.rs` fails if
 either number differs from the code. "Catalogue" here means the subsystem catalogue
-(`SubsystemRegistry`, the 16 named subsystems); route entries are `ROUTE_POLICY`.
+(`SubsystemRegistry`, reconciled against all 19 v8 status-table entries); route entries are
+`ROUTE_POLICY`.
 
-- route_policy_entries: 123
-- catalogue_subsystems: 16
+- route_policy_entries: 131
+- catalogue_subsystems: 19
 
-- Reply 8 (final code pass): L9 digested account keys; H5 R2 transport wired for production; M3/G36 no-relay mail boundary; M4 render blueprint test; H3 seed test. M1 has no definition in the repository and remains open. Database suites not re-run in this pass; see BUILD-LOG reply 8.
+- Reply 8 (final code pass): L9 digested account keys; H5 R2 transport wired for production; M3/G36 no-relay mail boundary; M4 render blueprint test; H3 seed test. M1 was undefined at that checkpoint; see the v8.1 WP-0 closeout below. Database suites were not re-run in that pass; see BUILD-LOG reply 8.
+- Portfolio correction: added PEHCHAAN-KAVACH, LEKHA-KOSH and GRAM-MITRA to the subsystem registry; `/v1/subsystems` now represents all 19 v8 entries. The catalogue API and Control Centre report field operations separately. The route and catalogue counts remain protected by `count_drift.rs`.
+- v8.1 WP-0 closeout supersedes the earlier M1 status above: DEC-013 defines the route matrix,
+  freshness window and atomic consumption; focused tests and a clean PostgreSQL/PostGIS workspace
+  run pass (619 tests, 0 failures). The M1 code gap is closed. WP-1 data trust is in progress;
+  no subsystem is claimed complete.
+- WP-1 progress: independent source licensing and upload review, retry for matching staged
+  uploads, dataset lifecycle/lineage, and HTTP-level GeoJSON CRS/quarantine checks are implemented
+  and covered by focused PostgreSQL/API tests (see BUILD-LOG). Parser-version-pinned replay and
+  the remaining interruption/lineage acceptance cases are still open; these changes do not close
+  WP-1 or alter the measured architecture totals.

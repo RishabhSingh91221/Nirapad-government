@@ -9,12 +9,16 @@ import csv
 import hashlib
 import io
 import os
+import time
 
 import requests
 
 HEADER = ["unit_code", "observed_on", "level_m"]
 DATASET_CODE = "water_level_readings"
 TOKEN_ENV = "NIRAPAD_SERVICE_TOKEN"
+DEFAULT_RETRIES = 2
+MAX_RETRIES = 5
+MAX_BACKOFF_SECONDS = 8
 
 
 class SubmitError(Exception):
@@ -47,12 +51,30 @@ def submit(base_url, rows, filename, token=None, session=None, timeout=30):
         "dataset_code": DATASET_CODE,
     }
     client = session or requests.Session()
-    response = client.post(
-        base_url.rstrip("/") + "/v1/uploads",
-        json=body,
-        headers={"Authorization": f"Bearer {token}", "x-nirapad-client": "native"},
-        timeout=timeout,
-    )
+    response = None
+    try:
+        retries = int(os.environ.get("NIRAPAD_SUBMIT_RETRIES", str(DEFAULT_RETRIES)))
+    except ValueError as exc:
+        raise SubmitError("NIRAPAD_SUBMIT_RETRIES must be an integer") from exc
+    if not 0 <= retries <= MAX_RETRIES:
+        raise SubmitError(f"NIRAPAD_SUBMIT_RETRIES must be between 0 and {MAX_RETRIES}")
+    for attempt in range(retries + 1):
+        try:
+            response = client.post(
+                base_url.rstrip("/") + "/v1/uploads",
+                json=body,
+                headers={"Authorization": f"Bearer {token}", "x-nirapad-client": "native"},
+                timeout=timeout,
+            )
+            if response.status_code < 500:
+                break
+        except requests.RequestException as exc:
+            if attempt == retries:
+                raise SubmitError(f"upload transport failed: {exc}") from exc
+        if attempt < retries:
+            time.sleep(min(2**attempt, MAX_BACKOFF_SECONDS))
+    if response is None:
+        raise SubmitError("upload transport failed")
     if response.status_code not in (200, 201):
         raise SubmitError(f"upload refused: HTTP {response.status_code}")
     result = response.json()

@@ -104,9 +104,9 @@ impl AlertStore for PgAlertStore {
     }
 
     async fn set_state(&self, id: i64, state: AlertState) -> Result<(), AlertServiceError> {
-        if state == AlertState::ApprovedShadow {
+        if matches!(state, AlertState::ApprovedShadow | AlertState::Rejected) {
             return Err(AlertServiceError::Approval(
-                "approval must be recorded through record_approval".into(),
+                "approval and rejection must be recorded through their review methods".into(),
             ));
         }
         let c = self.conn().await?;
@@ -178,6 +178,19 @@ impl AlertStore for PgAlertStore {
             state: parse_state(row.get::<_, &str>(2))?,
             requester_id: row.get(3),
         };
+        let prior_decision = tx
+            .query_opt(
+                "SELECT decision FROM alert_approvals
+                  WHERE alert_id = $1 AND approver_id = $2",
+                &[&id, &approver_id],
+            )
+            .await
+            .map_err(|_| AlertServiceError::Unavailable)?;
+        if prior_decision.is_some() {
+            return Err(AlertServiceError::Approval(
+                "reviewer already recorded a decision".into(),
+            ));
+        }
         let existing: Vec<i64> = tx
             .query(
                 "SELECT approver_id FROM alert_approvals
@@ -210,6 +223,85 @@ impl AlertStore for PgAlertStore {
             .map_err(|_| AlertServiceError::Unavailable)?;
         Ok(ShadowAlert {
             state: next,
+            ..alert
+        })
+    }
+
+    async fn record_rejection(
+        &self,
+        id: i64,
+        reviewer_id: i64,
+        reason: &str,
+    ) -> Result<ShadowAlert, AlertServiceError> {
+        if reason.trim().is_empty() {
+            return Err(AlertServiceError::RejectReasonRequired);
+        }
+
+        let mut c = self.conn().await?;
+        let tx = c
+            .transaction()
+            .await
+            .map_err(|_| AlertServiceError::Unavailable)?;
+        let row = tx
+            .query_opt(
+                "SELECT unit_id, level, state, requester_id
+                   FROM alert_drafts WHERE id = $1 FOR UPDATE",
+                &[&id],
+            )
+            .await
+            .map_err(|_| AlertServiceError::Unavailable)?
+            .ok_or(AlertServiceError::NotFound)?;
+        let alert = ShadowAlert {
+            id,
+            unit_id: row.get(0),
+            level: parse_level(row.get::<_, &str>(1))?,
+            state: parse_state(row.get::<_, &str>(2))?,
+            requester_id: row.get(3),
+        };
+        if alert.state != AlertState::PendingApproval {
+            return Err(AlertServiceError::NotPending);
+        }
+        if reviewer_id <= 0 || reviewer_id == alert.requester_id {
+            return Err(AlertServiceError::Approval(
+                "requester cannot reject own alert".into(),
+            ));
+        }
+        let existing = tx
+            .query_opt(
+                "SELECT decision FROM alert_approvals
+                  WHERE alert_id = $1 AND approver_id = $2",
+                &[&id, &reviewer_id],
+            )
+            .await
+            .map_err(|_| AlertServiceError::Unavailable)?;
+        if existing.is_some() {
+            return Err(AlertServiceError::Approval(
+                "reviewer already recorded a decision".into(),
+            ));
+        }
+        tx.execute(
+            "INSERT INTO alert_approvals (alert_id, approver_id, decision, reason)
+             VALUES ($1, $2, 'reject', $3)",
+            &[&id, &reviewer_id, &reason],
+        )
+        .await
+        .map_err(|e| match e.code() {
+            Some(code) if *code == SqlState::UNIQUE_VIOLATION => AlertServiceError::Approval(
+                "reviewer already recorded a decision".into(),
+            ),
+            _ => AlertServiceError::Unavailable,
+        })?;
+        tx.execute(
+            "UPDATE alert_drafts SET state = $2, updated_at = now() WHERE id = $1",
+            &[&id, &state_label(AlertState::Rejected)],
+        )
+        .await
+        .map_err(|_| AlertServiceError::Unavailable)?;
+        tx.commit()
+            .await
+            .map_err(|_| AlertServiceError::Unavailable)?;
+        Ok(ShadowAlert {
+            state: AlertState::Rejected,
             ..alert
         })
     }

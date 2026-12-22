@@ -22,21 +22,39 @@ pub async fn live() -> (StatusCode, Json<HealthBody>) {
 /// Readiness checks database connectivity when a pool is configured.
 /// In Stage 1 without a live pool, reports ready only if DATABASE_URL is set.
 pub async fn ready() -> (StatusCode, Json<HealthBody>) {
-    match std::env::var("DATABASE_URL") {
-        Ok(url) if !url.is_empty() => (
+    let database_ok = match std::env::var("DATABASE_URL") {
+        Ok(url) if !url.is_empty() => {
+            match tokio_postgres::connect(&url, tokio_postgres::NoTls).await {
+                Ok((client, connection)) => {
+                    let connection = tokio::spawn(async move {
+                        let _ = connection.await;
+                    });
+                    let ping = client.query_one("SELECT 1", &[]).await;
+                    connection.abort();
+                    ping.is_ok()
+                }
+                Err(_) => false,
+            }
+        }
+        _ => false,
+    };
+
+    if database_ok {
+        (
             StatusCode::OK,
             Json(HealthBody {
                 status: "ready",
                 mode: "phase0-shadow",
             }),
-        ),
-        _ => (
+        )
+    } else {
+        (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(HealthBody {
                 status: "not_ready",
                 mode: "phase0-shadow",
             }),
-        ),
+        )
     }
 }
 

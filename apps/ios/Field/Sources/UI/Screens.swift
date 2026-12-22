@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 
 struct LoginView: View {
     @ObservedObject var graph: FieldGraph
@@ -72,6 +73,7 @@ struct DashboardView: View {
     let onNew: () -> Void
     let onSync: () -> Void
     let onTasks: () -> Void
+    let onEvidence: () -> Void
     let onSignOut: () -> Void
     @State private var pending = 0
 
@@ -82,10 +84,56 @@ struct DashboardView: View {
             Button(NSLocalizedString("new_observation", comment: ""), action: onNew)
             Button(NSLocalizedString("sync_centre", comment: ""), action: onSync)
             Button("Assigned work", action: onTasks)
+            Button("Evidence photo", action: onEvidence)
             Button(NSLocalizedString("sign_out", comment: ""), action: onSignOut)
         }
         .navigationTitle(NSLocalizedString("dashboard_title", comment: ""))
         .task { pending = (try? graph.outbox.pendingCount()) ?? 0 }
+    }
+}
+
+struct EvidenceCaptureView: View {
+    let store: EvidenceStore
+    let onBack: () -> Void
+    @State private var selection: PhotosPickerItem?
+    @State private var evidence: StoredEvidence?
+    @State private var message: String?
+    @State private var busy = false
+
+    var body: some View {
+        Form {
+            Text("Evidence is encrypted on this device and is not uploaded.")
+            PhotosPicker("Choose evidence photo", selection: $selection, matching: .images)
+                .disabled(busy)
+            if busy { ProgressView("Securing evidence…") }
+            if let evidence {
+                Text("Evidence ID: \(evidence.id)")
+                Text("SHA-256: \(evidence.sha256)")
+            }
+            if let message { Text(message) }
+            Button("Back", action: onBack)
+        }
+        .navigationTitle("Evidence")
+        .onChange(of: selection) { item in
+            guard let item else { return }
+            Task { await secure(item) }
+        }
+    }
+
+    @MainActor
+    private func secure(_ item: PhotosPickerItem) async {
+        busy = true
+        defer { busy = false }
+        do {
+            guard let image = try await item.loadTransferable(type: Data.self) else {
+                message = "The selected photo could not be read."
+                return
+            }
+            evidence = try store.save(image)
+            message = "Evidence encrypted and saved on this device."
+        } catch {
+            message = "Evidence could not be secured."
+        }
     }
 }
 
@@ -112,7 +160,9 @@ struct ObservationFormView: View {
     @State private var unit = ""
     @State private var level = ""
     @State private var note = ""
+    @State private var clientId = UUID().uuidString
     @State private var message: String?
+    @State private var saved = false
 
     var body: some View {
         Form {
@@ -121,6 +171,7 @@ struct ObservationFormView: View {
             TextField(NSLocalizedString("note", comment: ""), text: $note)
             if let message { Text(message) }
             Button(NSLocalizedString("save", comment: "")) { save() }
+                .disabled(saved)
             Button(NSLocalizedString("back", comment: ""), action: onDone)
         }
         .navigationTitle(NSLocalizedString("observation_title", comment: ""))
@@ -134,8 +185,10 @@ struct ObservationFormView: View {
             var fields = ["level_m": String(levelM)]
             if !note.isEmpty { fields["note"] = note }
             let payload = (try? JSONEncoder().encode(fields)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+            let submissionId = clientId.isEmpty ? UUID().uuidString : clientId
+            clientId = submissionId
             let record = OutboxRecord(
-                clientId: UUID().uuidString,
+                clientId: submissionId,
                 unitId: unitId,
                 observedAt: Int64(Date().timeIntervalSince1970),
                 payloadJson: payload,
@@ -144,6 +197,11 @@ struct ObservationFormView: View {
             )
             do {
                 try graph.outbox.insert(record)
+                saved = true
+                unit = ""
+                level = ""
+                note = ""
+                clientId = UUID().uuidString
                 message = NSLocalizedString("saved_locally", comment: "")
             } catch {
                 message = NSLocalizedString("save_failed", comment: "")
@@ -156,22 +214,46 @@ struct SyncCentreView: View {
     @ObservedObject var graph: FieldGraph
     let onBack: () -> Void
     @State private var pending = 0
-    @State private var queued = false
+    @State private var conflicts = 0
+    @State private var rejected = 0
+    @State private var statusMessage: String?
+    @State private var syncing = false
 
     var body: some View {
         List {
             Text(String(format: NSLocalizedString("pending_count", comment: ""), pending))
+            Text("Needs review: \(conflicts)")
+            Text("Rejected by server: \(rejected)")
             Button(NSLocalizedString("sync_now", comment: "")) {
                 Task {
-                    _ = await SyncRepository(outbox: graph.outbox, api: graph.api, deviceUuid: graph.deviceUuid).flush()
-                    pending = (try? graph.outbox.pendingCount()) ?? 0
-                    queued = true
+                    syncing = true
+                    let result = await SyncRepository(
+                        outbox: graph.outbox,
+                        api: graph.api,
+                        deviceUuid: graph.deviceUuid
+                    ).flush()
+                    refreshCounts()
+                    if result.failed {
+                        statusMessage = "Sync will resume when the connection is available."
+                    } else if result.conflicts > 0 {
+                        statusMessage = "Some records need review before they can be synced."
+                    } else {
+                        statusMessage = NSLocalizedString("sync_done", comment: "")
+                    }
+                    syncing = false
                 }
             }
-            if queued { Text(NSLocalizedString("sync_done", comment: "")) }
+            .disabled(syncing)
+            if let statusMessage { Text(statusMessage) }
             Button(NSLocalizedString("back", comment: ""), action: onBack)
         }
         .navigationTitle(NSLocalizedString("sync_title", comment: ""))
-        .task { pending = (try? graph.outbox.pendingCount()) ?? 0 }
+        .task { refreshCounts() }
+    }
+
+    private func refreshCounts() {
+        pending = (try? graph.outbox.pendingCount()) ?? 0
+        conflicts = (try? graph.outbox.conflictCount()) ?? 0
+        rejected = (try? graph.outbox.rejectedCount()) ?? 0
     }
 }

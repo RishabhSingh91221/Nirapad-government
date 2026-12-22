@@ -52,14 +52,18 @@ impl GeoStore for MemoryGeoStore {
     }
 
     async fn create_unit(&self, mut unit: Unit) -> Result<Unit, GeoError> {
+        if !unit.has_valid_period() {
+            return Err(GeoError::InvalidPeriod);
+        }
         let mut st = self.inner.lock().expect("geo lock");
         if st.by_code.contains_key(&unit.code) {
             return Err(GeoError::DuplicateCode);
         }
         // Cycle check if parent set
         if let Some(parent) = unit.parent_id {
-            if !st.by_id.contains_key(&parent) {
-                return Err(GeoError::NotFound);
+            let parent_unit = st.by_id.get(&parent).ok_or(GeoError::NotFound)?;
+            if !unit.period_is_within(parent_unit) {
+                return Err(GeoError::ParentPeriodMismatch);
             }
             let mut parents = ParentMap::new();
             for (id, u) in &st.by_id {

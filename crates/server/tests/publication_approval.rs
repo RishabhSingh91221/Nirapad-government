@@ -168,6 +168,41 @@ fn owner() -> db::Db {
     db::pool(&env("TEST_MIGRATION_URL"), 2).expect("owner pool")
 }
 
+async fn licensed_source(h: &Harness) -> i64 {
+    let (_, registrar) = session_for(h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(h, &[Role::DomainAdmin]).await;
+    let (status, source) = send(
+        &h.app,
+        "POST",
+        "/v1/sources",
+        &registrar,
+        Some(json!({
+            "code": format!("approval_source_{}", tag()),
+            "kind": "file_drop",
+            "stale_after_secs": 3600
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    let source_id = source["id"].as_i64().unwrap();
+    step_up(h, &reviewer, "POST /v1/sources/:id/license").await;
+    let (status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/sources/{source_id}/license"),
+        &reviewer,
+        Some(json!({
+            "dataset_code": "water_level_readings",
+            "license_ref": "LIC-TEST",
+            "evidence_ref": "https://evidence.test/approval",
+            "status": "approved"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    source_id
+}
+
 /// Publishes a water-level version with the given unit counts. The uploader and the publisher are
 /// different accounts (two-person rule). Returns the version number.
 async fn seed(
@@ -183,6 +218,7 @@ async fn seed(
             csv.push_str(&format!("{unit},1.2,2024-06-01\n"));
         }
     }
+    let source_id = licensed_source(h).await;
     let (s, up) = send(
         &h.app,
         "POST",
@@ -192,11 +228,25 @@ async fn seed(
             "filename": format!("pub{}.csv", tag()),
             "content_base64": STANDARD.encode(csv),
             "classification": classification,
+            "source_id": source_id,
         })),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{up}");
     let id = up["id"].as_i64().unwrap();
+    step_up(h, publisher, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{id}/review"),
+        publisher,
+        Some(json!({
+            "decision": "approved",
+            "reason": "verified publication fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(h, publisher, "POST /v1/uploads/:id/publish").await;
     let (s, published) = send(
         &h.app,

@@ -157,6 +157,114 @@
         ],
         "type": "object"
       },
+      "DatasetActiveVersionRequest": {
+        "properties": {
+          "action": {
+            "description": "`withdraw` clears the active pointer; `rollback` points to an earlier version.",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "version_no": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "action",
+          "reason"
+        ],
+        "type": "object"
+      },
+      "DatasetActiveVersionResponse": {
+        "properties": {
+          "dataset_code": {
+            "type": "string"
+          },
+          "shadow": true,
+          "status": {
+            "type": "string"
+          },
+          "version_no": {
+            "format": "int32",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "dataset_code",
+          "shadow",
+          "status"
+        ],
+        "type": "object"
+      },
+      "DatasetLineage": {
+        "properties": {
+          "dataset_code": {
+            "type": "string"
+          },
+          "inputs": {
+            "items": {
+              "$ref": "#/components/schemas/LineageInput"
+            },
+            "type": "array"
+          },
+          "license_review_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "parser_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "schema_version": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "source_filename": {
+            "type": "string"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "source_sha256": {
+            "type": "string"
+          },
+          "source_upload_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "version_no": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_code",
+          "inputs",
+          "schema_version",
+          "source_filename",
+          "source_sha256",
+          "source_upload_id",
+          "version_no"
+        ],
+        "type": "object"
+      },
       "DependenciesResponse": {
         "description": "Response of GET /v1/datasets/dependencies.",
         "properties": {
@@ -335,6 +443,22 @@
         "required": [
           "shadow",
           "stops"
+        ],
+        "type": "object"
+      },
+      "LineageInput": {
+        "properties": {
+          "dataset_code": {
+            "type": "string"
+          },
+          "version_no": {
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "dataset_code",
+          "version_no"
         ],
         "type": "object"
       },
@@ -552,6 +676,129 @@
         ],
         "type": "object"
       },
+      "PublishUploadRequest": {
+        "properties": {
+          "coverage_unit_id": {
+            "default": null,
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "dataset_code": {
+            "default": "water_level_readings",
+            "type": "string"
+          },
+          "valid_from_local": {
+            "default": null,
+            "description": "Start of the valid period, as wall-clock seconds in `zone`. Given with `zone`.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "valid_to_local": {
+            "default": null,
+            "description": "End of the valid period (exclusive), wall-clock seconds in `zone`. Optional.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "zone": {
+            "default": null,
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "PublishUploadResponse": {
+        "properties": {
+          "accepted_rows": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "dataset_code": {
+            "type": "string"
+          },
+          "known_as_of_unix": {
+            "description": "When the system took this version in (unix seconds). Separate from the valid period.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "license_review_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "recalculation_order": {
+            "description": "Datasets to recalculate after this version, in dependency order.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "schema_version": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "shadow": true,
+          "source_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          },
+          "valid_from_utc": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "valid_to_utc": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "version_no": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "zone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "accepted_rows",
+          "dataset_code",
+          "known_as_of_unix",
+          "recalculation_order",
+          "schema_version",
+          "shadow",
+          "status",
+          "version_no"
+        ],
+        "type": "object"
+      },
       "ShadowBanner": {
         "description": "The shadow banner every privileged response carries. Typed, so the API document describes it.",
         "properties": {
@@ -569,6 +816,73 @@
           "dispatch",
           "message",
           "mode"
+        ],
+        "type": "object"
+      },
+      "SourceLicenseReviewRequest": {
+        "properties": {
+          "dataset_code": {
+            "type": "string"
+          },
+          "evidence_ref": {
+            "type": "string"
+          },
+          "license_ref": {
+            "type": "string"
+          },
+          "status": {
+            "description": "`approved` or `revoked`",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_code",
+          "evidence_ref",
+          "license_ref",
+          "status"
+        ],
+        "type": "object"
+      },
+      "SourceLicenseReviewResponse": {
+        "properties": {
+          "dataset_code": {
+            "type": "string"
+          },
+          "evidence_ref": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "license_ref": {
+            "type": "string"
+          },
+          "reviewed_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviewed_by": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "source_id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "dataset_code",
+          "evidence_ref",
+          "id",
+          "license_ref",
+          "reviewed_at",
+          "reviewed_by",
+          "source_id",
+          "status"
         ],
         "type": "object"
       },
@@ -785,6 +1099,145 @@
         "required": [
           "shadow",
           "terms"
+        ],
+        "type": "object"
+      },
+      "UploadRequest": {
+        "description": "The uploader is the session's account. No uploader id is read from the request.",
+        "properties": {
+          "classification": {
+            "default": "internal",
+            "type": "string"
+          },
+          "content_base64": {
+            "description": "Base64-encoded file content for demo; production uses multipart.",
+            "type": "string"
+          },
+          "dataset_code": {
+            "default": "water_level_readings",
+            "description": "The dataset whose schema the rows are validated against.",
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "source_id": {
+            "default": null,
+            "description": "Registered acquisition source; required before a staged upload can be published.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "content_base64",
+          "filename"
+        ],
+        "type": "object"
+      },
+      "UploadResponse": {
+        "properties": {
+          "accepted_rows": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "rejected_rows": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "row_count": {
+            "format": "uint",
+            "minimum": 0.0,
+            "type": "integer"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "shadow": true,
+          "source_id": {
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "accepted_rows",
+          "id",
+          "rejected_rows",
+          "row_count",
+          "sha256",
+          "shadow",
+          "status"
+        ],
+        "type": "object"
+      },
+      "UploadReviewDecision": {
+        "properties": {
+          "decision": {
+            "type": "string"
+          },
+          "id": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "reviewed_at": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "reviewed_by": {
+            "format": "int64",
+            "type": "integer"
+          },
+          "upload_id": {
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "decision",
+          "id",
+          "reason",
+          "reviewed_at",
+          "reviewed_by",
+          "upload_id"
+        ],
+        "type": "object"
+      },
+      "UploadReviewHistory": {
+        "items": {
+          "$ref": "#/components/schemas/UploadReviewDecision"
+        },
+        "type": "array"
+      },
+      "UploadReviewRequest": {
+        "properties": {
+          "decision": {
+            "description": "`approved` or `rejected`",
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "decision",
+          "reason"
         ],
         "type": "object"
       }
@@ -2314,6 +2767,189 @@
         ],
         "x-required-roles": [
           "domain_admin"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/datasets/{code}/active-version": {
+      "get": {
+        "operationId": "get_v1_datasets__code_active_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetActiveVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "domain_admin",
+          "auditor"
+        ],
+        "x-step-up": "none"
+      },
+      "post": {
+        "operationId": "post_v1_datasets__code_active_version",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatasetActiveVersionRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetActiveVersionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "domain_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/datasets/{code}/schema": {
+      "get": {
+        "operationId": "get_v1_datasets__code_schema",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "domain_admin",
+          "auditor"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/datasets/{code}/versions/{version}/lineage": {
+      "get": {
+        "operationId": "get_v1_datasets__code_versions__version_lineage",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "version",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DatasetLineage"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "domain_admin",
+          "auditor"
         ],
         "x-step-up": "none"
       }
@@ -4254,6 +4890,58 @@
         "x-step-up": "none"
       }
     },
+    "/v1/sources/{id}/license": {
+      "post": {
+        "operationId": "post_v1_sources__id_license",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SourceLicenseReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SourceLicenseReviewResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "domain_admin"
+        ],
+        "x-step-up": "required"
+      }
+    },
     "/v1/sources/{id}/outcome": {
       "post": {
         "operationId": "post_v1_sources__id_outcome",
@@ -4710,8 +5398,25 @@
       "post": {
         "operationId": "post_v1_uploads",
         "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadResponse"
+                }
+              }
+            },
             "description": "OK"
           },
           "401": {
@@ -4745,8 +5450,25 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PublishUploadRequest"
+              }
+            }
+          },
+          "required": true
+        },
         "responses": {
           "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublishUploadResponse"
+                }
+              }
+            },
             "description": "OK"
           },
           "401": {
@@ -4800,6 +5522,139 @@
           "data_steward"
         ],
         "x-step-up": "required"
+      }
+    },
+    "/v1/uploads/{id}/quarantine": {
+      "get": {
+        "operationId": "get_v1_uploads__id_quarantine",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "domain_admin",
+          "auditor"
+        ],
+        "x-step-up": "none"
+      }
+    },
+    "/v1/uploads/{id}/review": {
+      "post": {
+        "operationId": "post_v1_uploads__id_review",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadReviewRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadReviewDecision"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward"
+        ],
+        "x-step-up": "required"
+      }
+    },
+    "/v1/uploads/{id}/reviews": {
+      "get": {
+        "operationId": "get_v1_uploads__id_reviews",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UploadReviewHistory"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "description": "not signed in"
+          },
+          "403": {
+            "description": "role, scope or step-up refused"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-required-roles": [
+          "data_steward",
+          "domain_admin",
+          "auditor"
+        ],
+        "x-step-up": "none"
       }
     }
   }

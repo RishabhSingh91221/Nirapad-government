@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.nirapad.field.R
 import com.nirapad.field.app.AppGraph
 import kotlinx.coroutines.launch
+import java.util.UUID
 
 /** Validation result for the water-level form. Pure, so it can be unit tested. */
 sealed class ObservationCheck {
@@ -44,8 +45,10 @@ fun ObservationFormScreen(onDone: () -> Unit) {
     var unit by remember { mutableStateOf("") }
     var level by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
+    var clientId by remember { mutableStateOf(UUID.randomUUID().toString()) }
     var message by remember { mutableStateOf<String?>(null) }
     var saved by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -58,6 +61,7 @@ fun ObservationFormScreen(onDone: () -> Unit) {
             label = { Text(stringResource(R.string.unit_id)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            enabled = !saving && !saved,
         )
         OutlinedTextField(
             value = level,
@@ -65,28 +69,42 @@ fun ObservationFormScreen(onDone: () -> Unit) {
             label = { Text(stringResource(R.string.water_level_m)) },
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
+            enabled = !saving && !saved,
         )
         OutlinedTextField(
             value = note,
             onValueChange = { note = it },
             label = { Text(stringResource(R.string.note)) },
             modifier = Modifier.fillMaxWidth(),
+            enabled = !saving && !saved,
         )
         message?.let { Text(it) }
-        Button(onClick = {
+        Button(enabled = !saved && !saving, onClick = {
             when (val check = checkObservation(unit, level, note)) {
                 is ObservationCheck.Invalid -> message = context.getString(check.messageRes)
                 is ObservationCheck.Valid -> {
+                    saving = true
                     scope.launch {
-                        val fields = mutableMapOf("level_m" to check.levelM.toString())
-                        if (check.note.isNotEmpty()) fields["note"] = check.note
-                        AppGraph.observations(context).record(
-                            unitId = check.unitId,
-                            observedAtUnix = System.currentTimeMillis() / 1000,
-                            fields = fields,
-                        )
-                        saved = true
-                        message = context.getString(R.string.saved_locally)
+                        try {
+                            val fields = mutableMapOf("level_m" to check.levelM.toString())
+                            if (check.note.isNotEmpty()) fields["note"] = check.note
+                            AppGraph.observations(context).record(
+                                unitId = check.unitId,
+                                observedAtUnix = System.currentTimeMillis() / 1000,
+                                fields = fields,
+                                clientId = clientId,
+                            )
+                            saved = true
+                            unit = ""
+                            level = ""
+                            note = ""
+                            clientId = UUID.randomUUID().toString()
+                            message = context.getString(R.string.saved_locally)
+                        } catch (_: Exception) {
+                            message = context.getString(R.string.save_failed)
+                        } finally {
+                            saving = false
+                        }
                     }
                 }
             }

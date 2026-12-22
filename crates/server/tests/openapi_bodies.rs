@@ -60,10 +60,18 @@ fn every_typed_route_is_a_route_in_the_policy_table() {
         ("GET", "/v1/sources"),
         ("POST", "/v1/sources"),
         ("POST", "/v1/sources/:id/outcome"),
+        ("POST", "/v1/sources/:id/license"),
+        ("POST", "/v1/uploads"),
+        ("POST", "/v1/uploads/:id/publish"),
+        ("POST", "/v1/uploads/:id/review"),
+        ("GET", "/v1/uploads/:id/reviews"),
+        ("GET", "/v1/datasets/:code/versions/:version/lineage"),
         ("GET", "/v1/ontology/terms"),
         ("POST", "/v1/ontology/terms"),
         ("GET", "/v1/datasets/dependencies"),
         ("POST", "/v1/datasets/dependencies"),
+        ("GET", "/v1/datasets/:code/active-version"),
+        ("POST", "/v1/datasets/:code/active-version"),
     ];
     for (method, path) in typed {
         assert!(
@@ -89,8 +97,13 @@ fn operations_that_take_a_body_declare_a_request_body() {
         ("/v1/killswitch", "post"),
         ("/v1/sources", "post"),
         ("/v1/sources/{id}/outcome", "post"),
+        ("/v1/sources/{id}/license", "post"),
+        ("/v1/uploads", "post"),
+        ("/v1/uploads/{id}/publish", "post"),
+        ("/v1/uploads/{id}/review", "post"),
         ("/v1/ontology/terms", "post"),
         ("/v1/datasets/dependencies", "post"),
+        ("/v1/datasets/{code}/active-version", "post"),
     ];
     for (path, method) in cases {
         let op = &doc["paths"][path][method];

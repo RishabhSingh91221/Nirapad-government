@@ -31,10 +31,35 @@ pub struct Outcome {
     pub cells: Vec<Cell>,
     pub primary: usize,
     pub complementary: usize,
+    /// The aggregate may be published only when it cannot reconstruct one hidden cell.
+    pub published_total: Option<u64>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SuppressionError {
+    TotalOverflow,
+    TotalMismatch,
 }
 
 /// Applies primary and complementary suppression. `cells` keeps its order.
-pub fn suppress(cells: &[(String, u64)], min: u64, total: Option<u64>) -> Outcome {
+///
+/// A supplied total is checked against the cells. If exactly one cell is hidden and no visible
+/// cell is available for complementary suppression, the total is withheld as well.
+pub fn suppress(
+    cells: &[(String, u64)],
+    min: u64,
+    total: Option<u64>,
+) -> Result<Outcome, SuppressionError> {
+    if let Some(total) = total {
+        let calculated = cells.iter().try_fold(0_u64, |sum, (_, value)| {
+            sum.checked_add(*value)
+                .ok_or(SuppressionError::TotalOverflow)
+        })?;
+        if total != calculated {
+            return Err(SuppressionError::TotalMismatch);
+        }
+    }
+
     let mut out: Vec<Cell> = cells
         .iter()
         .map(|(name, n)| {
@@ -58,6 +83,7 @@ pub fn suppress(cells: &[(String, u64)], min: u64, total: Option<u64>) -> Outcom
         .filter(|c| c.reason == Some(Reason::Primary))
         .count();
     let mut complementary = 0;
+    let mut published_total = total;
     if total.is_some() && primary == 1 {
         // The smallest visible cell; on a tie, the first one in table order.
         let pick = out
@@ -70,13 +96,16 @@ pub fn suppress(cells: &[(String, u64)], min: u64, total: Option<u64>) -> Outcom
             out[i].value = None;
             out[i].reason = Some(Reason::Complementary);
             complementary = 1;
+        } else {
+            published_total = None;
         }
     }
-    Outcome {
+    Ok(Outcome {
         cells: out,
         primary,
         complementary,
-    }
+        published_total,
+    })
 }
 
 #[cfg(test)]
@@ -97,8 +126,9 @@ mod tests {
 
     #[test]
     fn cells_below_the_threshold_are_hidden() {
-        let o = suppress(&cells(&[("A", 3), ("B", 12), ("C", 20), ("D", 9)]), 5, None);
+        let o = suppress(&cells(&[("A", 3), ("B", 12), ("C", 20), ("D", 9)]), 5, None).unwrap();
         assert_eq!(o.primary, 1);
+        assert_eq!(o.published_total, None);
         assert_eq!(
             o.complementary, 0,
             "no total published, so nothing to protect"
@@ -108,9 +138,10 @@ mod tests {
 
     #[test]
     fn a_single_hidden_cell_gets_a_complement_when_the_total_is_published() {
-        let o = suppress(&cells(&[("A", 3), ("B", 12), ("C", 20)]), 5, Some(35));
+        let o = suppress(&cells(&[("A", 3), ("B", 12), ("C", 20)]), 5, Some(35)).unwrap();
         assert_eq!(o.primary, 1);
         assert_eq!(o.complementary, 1);
+        assert_eq!(o.published_total, Some(35));
         // B is the smallest visible cell, so it is hidden with A.
         assert_eq!(hidden(&o), vec!["A", "B"]);
         assert_eq!(o.cells[1].reason, Some(Reason::Complementary));
@@ -121,7 +152,7 @@ mod tests {
     fn subtraction_from_the_total_does_not_isolate_the_hidden_value() {
         // With one hidden cell, total minus visible cells would give its value (3).
         // After complementary suppression the attacker only learns A + B = 15.
-        let o = suppress(&cells(&[("A", 3), ("B", 12), ("C", 20)]), 5, Some(35));
+        let o = suppress(&cells(&[("A", 3), ("B", 12), ("C", 20)]), 5, Some(35)).unwrap();
         let visible: u64 = o.cells.iter().filter_map(|c| c.value).sum();
         assert_eq!(35 - visible, 15);
         assert_eq!(hidden(&o).len(), 2);
@@ -129,30 +160,58 @@ mod tests {
 
     #[test]
     fn two_hidden_cells_need_no_complement() {
-        let o = suppress(&cells(&[("A", 3), ("B", 1), ("C", 20)]), 5, Some(24));
+        let o = suppress(&cells(&[("A", 3), ("B", 1), ("C", 20)]), 5, Some(24)).unwrap();
         assert_eq!(o.primary, 2);
         assert_eq!(o.complementary, 0);
+        assert_eq!(o.published_total, Some(24));
         assert_eq!(hidden(&o), vec!["A", "B"]);
     }
 
     #[test]
     fn a_two_cell_table_with_one_hidden_hides_both() {
-        let o = suppress(&cells(&[("A", 3), ("B", 12)]), 5, Some(15));
+        let o = suppress(&cells(&[("A", 3), ("B", 12)]), 5, Some(15)).unwrap();
         assert_eq!(o.complementary, 1);
+        assert_eq!(o.published_total, Some(15));
         assert!(o.cells.iter().all(|c| c.value.is_none()));
     }
 
     #[test]
+    fn a_single_small_cell_withholds_the_total_when_no_complement_exists() {
+        let o = suppress(&cells(&[("A", 3)]), 5, Some(3)).unwrap();
+        assert_eq!(o.primary, 1);
+        assert_eq!(o.complementary, 0);
+        assert_eq!(o.published_total, None);
+        assert_eq!(hidden(&o), vec!["A"]);
+    }
+
+    #[test]
+    fn supplied_total_must_match_the_cells() {
+        assert_eq!(
+            suppress(&cells(&[("A", 3), ("B", 12)]), 5, Some(14)),
+            Err(SuppressionError::TotalMismatch)
+        );
+    }
+
+    #[test]
+    fn total_summing_rejects_overflow() {
+        assert_eq!(
+            suppress(&cells(&[("A", u64::MAX), ("B", 1)]), 5, Some(0)),
+            Err(SuppressionError::TotalOverflow)
+        );
+    }
+
+    #[test]
     fn a_zero_threshold_hides_nothing() {
-        let o = suppress(&cells(&[("A", 0), ("B", 1)]), 0, Some(1));
+        let o = suppress(&cells(&[("A", 0), ("B", 1)]), 0, Some(1)).unwrap();
         assert_eq!(o.primary, 0);
         assert_eq!(o.complementary, 0);
+        assert_eq!(o.published_total, Some(1));
         assert!(o.cells.iter().all(|c| c.value.is_some()));
     }
 
     #[test]
     fn ties_pick_the_first_visible_cell_in_table_order() {
-        let o = suppress(&cells(&[("A", 2), ("B", 10), ("C", 10)]), 5, Some(22));
+        let o = suppress(&cells(&[("A", 2), ("B", 10), ("C", 10)]), 5, Some(22)).unwrap();
         assert_eq!(hidden(&o), vec!["A", "B"]);
     }
 }

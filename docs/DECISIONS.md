@@ -16,6 +16,7 @@ Each decision is recorded with an owner and a date before the work it governs be
 | DEC-010 | Localisation | English and Hindi for every user-facing string; CI fails on key mismatch | Build owner | 2026-12-21 | Target users in India |
 | DEC-011 | Deployment | Self-hosted or free-tier (Render + Neon + R2); container + systemd or Render blueprint; restore drill required | Build owner | 2026-12-21 | No paid service required for build/test/demo |
 | DEC-012 | Phase 0 enforcement | Shadow boundary enforced in API policy, domain, worker, database and deployment; no dispatch credentials exist | Build owner | 2026-12-21 | Operating rule until human approval path is proven |
+| DEC-013 | M1 step-up classification | Require a fresh, action-bound, single-use passkey assertion for the explicit high-impact route matrix; drafts and routine submissions remain role/MFA guarded. Reject future-dated assertions and consume proof atomically. | Build owner | 2026-12-22 | Avoids implicit security defaults while preserving usable routine workflows; matrix and freshness semantics are tested |
 
 DEC-003 and DEC-004 are the two places this stack may depart from any earlier written architecture. Both carry explicit owner confirmation above.
 
@@ -24,3 +25,4 @@ DEC-003 and DEC-004 are the two places this stack may depart from any earlier wr
 - Toolchain for verification is Rust 1.100.1 from conda-forge. The workspace declares rust-version 1.75, but a locked dependency needs edition2024, so the declared MSRV is not currently accurate. Owner decision: either raise rust-version to a version that supports the lockfile, or pin dependencies to edition2021-compatible releases. Default until decided: keep the lockfile and treat the current stable toolchain as the minimum for CI.
 - Test-only lint relaxation: unwrap_used and expect_used are denied in non-test builds of nirapad-domain only. This follows docs convention ("allowed only in tests and startup code").
 - ParikshaService and validate_candidate now take a Counts struct instead of four loose integers. Purely a signature change; no rule changed.
+- M1: routes in `M1_STEP_UP_ACTIONS` are the high-impact set and must use a proof bound to that exact route, no older than 300 seconds, not future-dated, and consumed by a compare-and-update so concurrent requests cannot reuse it. Unlisted routes remain explicitly classified by their `PolicyEntry`; missing policy entries remain denied. Draft proposals do not apply until an M1-protected approval/publication action.

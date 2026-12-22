@@ -4,6 +4,8 @@ use std::collections::HashMap;
 use std::sync::Mutex;
 use thiserror::Error;
 
+pub(crate) const ERASED_RECOMMENDATION_BODY: &str = "";
+
 #[derive(Debug, Clone)]
 pub struct Recommendation {
     pub id: i64,

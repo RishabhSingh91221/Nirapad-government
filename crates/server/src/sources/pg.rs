@@ -15,10 +15,14 @@ pub enum SourceStoreError {
     Rule(SourceError),
     #[error("source kind is not recognised")]
     BadKind,
+    #[error("license review is invalid")]
+    BadLicense,
     #[error("source is not registered")]
     NotFound,
     #[error("source code is already registered")]
     Duplicate,
+    #[error("license review is not independent")]
+    Conflict,
     #[error("store unavailable")]
     Unavailable,
 }
@@ -35,6 +39,18 @@ pub struct SourceRecord {
     pub registered_at: i64,
     pub state: SourceState,
     pub health: Health,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LicenseReviewRecord {
+    pub id: i64,
+    pub source_id: i64,
+    pub dataset_code: String,
+    pub license_ref: String,
+    pub evidence_ref: String,
+    pub status: String,
+    pub reviewed_by: i64,
+    pub reviewed_at: i64,
 }
 
 fn from_row(r: &Row, now: i64) -> Result<SourceRecord, SourceStoreError> {
@@ -159,6 +175,77 @@ impl PgSourceStore {
             state: next.clone(),
             health: source::health(&next, now),
             ..current
+        })
+    }
+
+    pub async fn review_license(
+        &self,
+        source_id: i64,
+        dataset_code: &str,
+        license_ref: &str,
+        evidence_ref: &str,
+        status: &str,
+        reviewed_by: i64,
+        now: i64,
+    ) -> Result<LicenseReviewRecord, SourceStoreError> {
+        if !(3..=64).contains(&dataset_code.len())
+            || !dataset_code
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
+            || !(3..=256).contains(&license_ref.trim().len())
+            || !(3..=1000).contains(&evidence_ref.trim().len())
+            || !matches!(status, "approved" | "revoked")
+        {
+            return Err(SourceStoreError::BadLicense);
+        }
+        let mut c = self.conn().await?;
+        let tx = c.transaction().await.map_err(unavailable)?;
+        let registered_by: i64 = tx
+            .query_opt(
+                "SELECT registered_by FROM acquisition_sources WHERE id = $1 FOR UPDATE",
+                &[&source_id],
+            )
+            .await
+            .map_err(unavailable)?
+            .ok_or(SourceStoreError::NotFound)?
+            .get(0);
+        if registered_by == reviewed_by {
+            return Err(SourceStoreError::Conflict);
+        }
+        let row = tx
+            .query_one(
+                "INSERT INTO acquisition_source_license_reviews
+                    (source_id, dataset_code, license_ref, evidence_ref, status, reviewed_by, reviewed_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)
+                 RETURNING id",
+                &[
+                    &source_id,
+                    &dataset_code,
+                    &license_ref.trim(),
+                    &evidence_ref.trim(),
+                    &status,
+                    &reviewed_by,
+                    &now,
+                ],
+            )
+            .await
+            .map_err(|error| {
+                if error.code() == Some(&tokio_postgres::error::SqlState::RAISE_EXCEPTION) {
+                    SourceStoreError::Conflict
+                } else {
+                    unavailable(error)
+                }
+            })?;
+        tx.commit().await.map_err(unavailable)?;
+        Ok(LicenseReviewRecord {
+            id: row.get(0),
+            source_id,
+            dataset_code: dataset_code.to_string(),
+            license_ref: license_ref.trim().to_string(),
+            evidence_ref: evidence_ref.trim().to_string(),
+            status: status.to_string(),
+            reviewed_by,
+            reviewed_at: now,
         })
     }
 }

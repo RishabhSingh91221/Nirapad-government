@@ -40,6 +40,7 @@ fn staged(uploader: i64, rows: usize) -> StagedUpload {
     StagedUpload {
         id: 0,
         uploader_id: uploader,
+        source_id: None,
         filename: "w.csv".into(),
         content_sha256: format!("sha-{}", unique()),
         byte_size: 42,
@@ -47,6 +48,27 @@ fn staged(uploader: i64, rows: usize) -> StagedUpload {
         classification: DataClass::Internal,
         row_count: rows,
     }
+}
+
+async fn licensed_source(app: &db::Db, registrar: i64, reviewer: i64, dataset: &str) -> i64 {
+    let sources = PgSourceStore::new(app.clone());
+    let registered = sources
+        .register(&code("source"), "file_drop", 3600, registrar, NOW)
+        .await
+        .unwrap();
+    sources
+        .review_license(
+            registered.id,
+            dataset,
+            "LIC-TEST",
+            "https://evidence.test/license",
+            "approved",
+            reviewer,
+            NOW,
+        )
+        .await
+        .unwrap();
+    registered.id
 }
 
 async fn run_as_owner(owner: &db::Db, sql: &str) -> Result<u64, tokio_postgres::Error> {
@@ -92,6 +114,207 @@ async fn sources_register_duplicate_and_bad_kind() {
             .await
             .unwrap_err(),
         SourceStoreError::Rule(nirapad_domain::source::SourceError::BadCode)
+    );
+}
+
+#[tokio::test]
+async fn source_license_requires_an_independent_approval_and_revoke_takes_effect() {
+    let _g = SERIAL.lock().await;
+    let (owner, app) = pools(8).await;
+    let u = users(&owner, 2).await;
+    let sources = PgSourceStore::new(app.clone());
+    let ingest = PgIngestStore::new(app);
+    let dataset = code("lic");
+    let source = sources
+        .register(&code("src"), "file_drop", 3_600, u[0], NOW)
+        .await
+        .unwrap();
+    let mut upload = staged(u[0], 1);
+    upload.source_id = Some(source.id);
+    let upload = ingest.create_upload(upload).await.unwrap();
+
+    assert!(!ingest
+        .source_license_allows(upload.id, &dataset)
+        .await
+        .unwrap());
+    ingest
+        .stage_rows(upload.id, &dataset, vec![(1, serde_json::json!({"v": 1}))])
+        .await
+        .unwrap();
+    ingest
+        .record_upload_review(upload.id, u[1], "approved", "verified test import", NOW)
+        .await
+        .unwrap();
+    let unreviewed = ingest
+        .commit_version(CommitVersion {
+            upload_id: upload.id,
+            publisher_id: u[1],
+            dataset_code: dataset.clone(),
+            schema_version: 1,
+            coverage_unit_id: None,
+            valid: None,
+            zone: None,
+            known_as_of: NOW,
+        })
+        .await
+        .unwrap_err();
+    assert_eq!(unreviewed, IngestStoreError::Conflict);
+    assert_eq!(
+        ingest.get_upload(upload.id).await.unwrap().status,
+        UploadStatus::Validated
+    );
+    assert_eq!(
+        sources
+            .review_license(
+                source.id,
+                &dataset,
+                "LIC-TEST",
+                "https://evidence.test/license",
+                "approved",
+                u[0],
+                NOW,
+            )
+            .await
+            .unwrap_err(),
+        SourceStoreError::Conflict,
+        "the source registrar cannot approve their own license"
+    );
+    let approved = sources
+        .review_license(
+            source.id,
+            &dataset,
+            "LIC-TEST",
+            "https://evidence.test/license",
+            "approved",
+            u[1],
+            NOW,
+        )
+        .await
+        .unwrap();
+    assert!(ingest
+        .source_license_allows(upload.id, &dataset)
+        .await
+        .unwrap());
+    let published = ingest
+        .commit_version(CommitVersion {
+            upload_id: upload.id,
+            publisher_id: u[1],
+            dataset_code: dataset.clone(),
+            schema_version: 1,
+            coverage_unit_id: None,
+            valid: None,
+            zone: None,
+            known_as_of: NOW,
+        })
+        .await
+        .unwrap();
+    assert_eq!(published.license_review_id, Some(approved.id));
+    assert_eq!(
+        ingest
+            .lineage(&dataset, published.version_no)
+            .await
+            .unwrap()
+            .unwrap()
+            .license_review_id,
+        Some(approved.id)
+    );
+    let mut revoked_upload = staged(u[0], 1);
+    revoked_upload.source_id = Some(source.id);
+    let revoked_upload = ingest.create_upload(revoked_upload).await.unwrap();
+    ingest
+        .stage_rows(
+            revoked_upload.id,
+            &dataset,
+            vec![(1, serde_json::json!({"v": 2}))],
+        )
+        .await
+        .unwrap();
+    ingest
+        .record_upload_review(
+            revoked_upload.id,
+            u[1],
+            "approved",
+            "verified test import",
+            NOW,
+        )
+        .await
+        .unwrap();
+    sources
+        .review_license(
+            source.id,
+            &dataset,
+            "LIC-TEST",
+            "https://evidence.test/license",
+            "revoked",
+            u[1],
+            NOW + 1,
+        )
+        .await
+        .unwrap();
+    assert!(!ingest
+        .source_license_allows(upload.id, &dataset)
+        .await
+        .unwrap());
+    assert_eq!(
+        ingest
+            .commit_version(CommitVersion {
+                upload_id: revoked_upload.id,
+                publisher_id: u[1],
+                dataset_code: dataset.clone(),
+                schema_version: 1,
+                coverage_unit_id: None,
+                valid: None,
+                zone: None,
+                known_as_of: NOW + 1,
+            })
+            .await
+            .unwrap_err(),
+        IngestStoreError::Conflict
+    );
+    assert_eq!(
+        ingest.get_upload(revoked_upload.id).await.unwrap().status,
+        UploadStatus::Validated
+    );
+
+    let rejected = ingest.create_upload(staged(u[0], 1)).await.unwrap();
+    ingest
+        .stage_rows(
+            rejected.id,
+            &dataset,
+            vec![(1, serde_json::json!({"v": 3}))],
+        )
+        .await
+        .unwrap();
+    ingest
+        .record_upload_review(
+            rejected.id,
+            u[1],
+            "rejected",
+            "source evidence is insufficient",
+            NOW + 2,
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        ingest.get_upload(rejected.id).await.unwrap().status,
+        UploadStatus::Rejected
+    );
+    assert!(!ingest
+        .has_approved_upload_review(rejected.id)
+        .await
+        .unwrap());
+    assert_eq!(
+        ingest
+            .record_upload_review(
+                rejected.id,
+                u[1],
+                "approved",
+                "try to approve after rejection",
+                NOW + 3,
+            )
+            .await
+            .unwrap_err(),
+        IngestStoreError::Conflict
     );
 }
 
@@ -417,11 +640,18 @@ async fn publish_stores_the_valid_window_and_zone() {
     let _g = SERIAL.lock().await;
     let (owner, app) = pools(8).await;
     let u = users(&owner, 2).await;
-    let store = PgIngestStore::new(app);
-    let created = store.create_upload(staged(u[0], 1)).await.unwrap();
+    let store = PgIngestStore::new(app.clone());
     let dataset = code("wnd");
+    let source_id = licensed_source(&app, u[0], u[1], &dataset).await;
+    let mut upload = staged(u[0], 1);
+    upload.source_id = Some(source_id);
+    let created = store.create_upload(upload).await.unwrap();
     store
         .stage_rows(created.id, &dataset, vec![(1, serde_json::json!({"v": 1}))])
+        .await
+        .unwrap();
+    store
+        .record_upload_review(created.id, u[1], "approved", "verified test import", NOW)
         .await
         .unwrap();
 
@@ -434,6 +664,7 @@ async fn publish_stores_the_valid_window_and_zone() {
             upload_id: created.id,
             publisher_id: u[1],
             dataset_code: dataset.clone(),
+            schema_version: 1,
             coverage_unit_id: None,
             valid: Some(window),
             zone: Some("Asia/Kolkata".into()),
@@ -466,11 +697,18 @@ async fn publish_refuses_an_unknown_zone_and_leaves_the_upload_staged() {
     let _g = SERIAL.lock().await;
     let (owner, app) = pools(8).await;
     let u = users(&owner, 2).await;
-    let store = PgIngestStore::new(app);
-    let created = store.create_upload(staged(u[0], 1)).await.unwrap();
+    let store = PgIngestStore::new(app.clone());
     let dataset = code("bad");
+    let source_id = licensed_source(&app, u[0], u[1], &dataset).await;
+    let mut upload = staged(u[0], 1);
+    upload.source_id = Some(source_id);
+    let created = store.create_upload(upload).await.unwrap();
     store
         .stage_rows(created.id, &dataset, vec![(1, serde_json::json!({"v": 1}))])
+        .await
+        .unwrap();
+    store
+        .record_upload_review(created.id, u[1], "approved", "verified test import", NOW)
         .await
         .unwrap();
 
@@ -482,6 +720,7 @@ async fn publish_refuses_an_unknown_zone_and_leaves_the_upload_staged() {
             upload_id: created.id,
             publisher_id: u[1],
             dataset_code: dataset.clone(),
+            schema_version: 1,
             coverage_unit_id: None,
             valid: Some(valid_window(from, None).unwrap()),
             zone: Some("Mars/Olympus_Mons".into()),
@@ -498,7 +737,7 @@ async fn publish_refuses_an_unknown_zone_and_leaves_the_upload_staged() {
     let still = store.get_upload(created.id).await.unwrap();
     assert_eq!(
         still.status,
-        UploadStatus::Staged,
+        UploadStatus::Validated,
         "the refused publish changed nothing"
     );
     let versions: i64 = owner

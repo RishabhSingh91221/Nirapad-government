@@ -11,8 +11,12 @@ class Observations(
     private val clock: () -> Long = { System.currentTimeMillis() / 1000 },
 ) {
     /** Returns the client id given to the observation. */
-    suspend fun record(unitId: Long, observedAtUnix: Long, fields: Map<String, String>): String {
-        val clientId = UUID.randomUUID().toString()
+    suspend fun record(
+        unitId: Long,
+        observedAtUnix: Long,
+        fields: Map<String, String>,
+        clientId: String = UUID.randomUUID().toString(),
+    ): String {
         val payload = JsonObject()
         fields.toSortedMap().forEach { (key, value) -> payload.addProperty(key, value) }
         dao.insert(

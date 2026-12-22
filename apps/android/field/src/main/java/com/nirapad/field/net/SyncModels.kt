@@ -18,8 +18,9 @@ data class ObservationOut(
 
 data class ItemResult(
     @SerializedName("client_id") val clientId: String,
-    /** "accepted" or "duplicate" on the server. */
+    /** accepted, duplicate, conflict, or rejected; unknown statuses remain queued for retry. */
     val status: String,
+    val reason: String? = null,
 )
 
 data class SyncResponse(

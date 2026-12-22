@@ -9,7 +9,9 @@ use crate::http::shadow_banner;
 use crate::ingest::inspect::inspect_bytes;
 use crate::ingest::publish::{publish_version, PublishError, PublishVersionRequest};
 use crate::ingest::stage::{stage_csv, StageError};
-use crate::ingest::store::{IngestStore, IngestStoreError, StagedUpload, UploadStatus};
+use crate::ingest::store::{
+    IngestStore, IngestStoreError, IntakeSpec, StagedUpload, StagingSummary, UploadStatus,
+};
 use nirapad_domain::classification::DataClass;
 use nirapad_domain::formats::{self, Format, FormatReport};
 use nirapad_domain::geopackage;
@@ -24,11 +26,14 @@ pub struct IngestState {
 }
 
 /// The uploader is the session's account. No uploader id is read from the request.
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct UploadRequest {
     pub filename: String,
     /// Base64-encoded file content for demo; production uses multipart.
     pub content_base64: String,
+    /// Registered acquisition source; required before a staged upload can be published.
+    #[serde(default)]
+    pub source_id: Option<i64>,
     #[serde(default = "default_class")]
     pub classification: String,
     /// The dataset whose schema the rows are validated against.
@@ -44,7 +49,7 @@ fn default_dataset() -> String {
     "water_level_readings".into()
 }
 
-#[derive(Debug, Deserialize)]
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
 pub struct PublishBody {
     #[serde(default = "default_dataset")]
     pub dataset_code: String,
@@ -90,11 +95,14 @@ fn window_from_body(body: &PublishBody) -> Result<(Option<ValidWindow>, Option<S
     }
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct PublishResponse {
     pub status: &'static str,
     pub dataset_code: String,
     pub version_no: i32,
+    pub schema_version: i32,
+    pub source_id: Option<i64>,
+    pub license_review_id: Option<i64>,
     pub accepted_rows: usize,
     /// Datasets to recalculate after this version, in dependency order.
     pub recalculation_order: Vec<String>,
@@ -106,15 +114,386 @@ pub struct PublishResponse {
     pub shadow: serde_json::Value,
 }
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, schemars::JsonSchema)]
 pub struct UploadResponse {
     pub id: i64,
+    pub source_id: Option<i64>,
     pub status: String,
     pub row_count: usize,
     pub accepted_rows: usize,
     pub rejected_rows: usize,
     pub sha256: String,
     pub shadow: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct UploadReviewBody {
+    /// `approved` or `rejected`
+    pub decision: String,
+    pub reason: String,
+}
+
+pub async fn review_upload(
+    axum::Extension(state): axum::Extension<IngestState>,
+    axum::Extension(ctx): axum::Extension<AuthContext>,
+    Path(id): Path<i64>,
+    Json(body): Json<UploadReviewBody>,
+) -> Result<Json<crate::ingest::store::UploadReviewDecision>, ApiError> {
+    let decision = body.decision.trim();
+    let reason = body.reason.trim();
+    if !matches!(decision, "approved" | "rejected") || !(3..=1000).contains(&reason.chars().count())
+    {
+        return Err(ApiError::BadRequest(
+            "decision must be approved or rejected with a 3 to 1000 character reason".into(),
+        ));
+    }
+    state
+        .store
+        .record_upload_review(id, ctx.account_id, decision, reason, now_secs())
+        .await
+        .map(Json)
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            IngestStoreError::Conflict => ApiError::Conflict,
+            _ => ApiError::Unavailable,
+        })
+}
+
+pub async fn upload_reviews(
+    axum::Extension(state): axum::Extension<IngestState>,
+    Path(id): Path<i64>,
+) -> Result<Json<Vec<crate::ingest::store::UploadReviewDecision>>, ApiError> {
+    state
+        .store
+        .upload_reviews(id)
+        .await
+        .map(Json)
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            _ => ApiError::Unavailable,
+        })
+}
+
+fn upload_response(
+    upload: &StagedUpload,
+    accepted_rows: usize,
+    rejected_rows: usize,
+) -> UploadResponse {
+    UploadResponse {
+        id: upload.id,
+        source_id: upload.source_id,
+        status: match upload.status {
+            UploadStatus::Staged => "staged",
+            UploadStatus::Validated => "validated",
+            UploadStatus::Published => "published",
+            UploadStatus::Rejected => "rejected",
+        }
+        .into(),
+        row_count: upload.row_count,
+        accepted_rows,
+        rejected_rows,
+        sha256: upload.content_sha256.clone(),
+        shadow: shadow_banner(),
+    }
+}
+
+fn data_class_from_name(name: &str) -> Result<DataClass, ApiError> {
+    match name {
+        "public" => Ok(DataClass::Public),
+        "internal" => Ok(DataClass::Internal),
+        "restricted" => Ok(DataClass::Restricted),
+        "sensitive" => Ok(DataClass::Sensitive),
+        _ => Err(ApiError::BadRequest("invalid classification".into())),
+    }
+}
+
+fn upload_metadata_matches(existing: &StagedUpload, requested: &StagedUpload) -> bool {
+    existing.uploader_id == requested.uploader_id
+        && existing.source_id == requested.source_id
+        && existing.filename == requested.filename
+        && existing.content_sha256 == requested.content_sha256
+        && existing.byte_size == requested.byte_size
+        && existing.classification == requested.classification
+        && existing.row_count == requested.row_count
+}
+
+fn parser_version_for_data(data: &[u8]) -> &'static str {
+    if crate::ingest::jsonl::looks_like_jsonl(data) {
+        "jsonl-v1"
+    } else if crate::ingest::geojson::looks_like_geojson(data) {
+        "geojson-v1"
+    } else if matches!(formats::detect(data), Ok(Format::Xlsx)) {
+        "xlsx-first-sheet-v1"
+    } else {
+        "csv-v1"
+    }
+}
+
+async fn resume_existing_upload(
+    state: &IngestState,
+    uploader_id: i64,
+    source_id: Option<i64>,
+    filename: &str,
+    checksum: &str,
+    byte_size: usize,
+    classification: DataClass,
+    dataset_code: &str,
+    schema_version: i32,
+    parser_version: &str,
+) -> Result<Option<UploadResponse>, ApiError> {
+    let existing = match state.store.get_upload_by_checksum(checksum).await {
+        Ok(upload) => upload,
+        Err(IngestStoreError::NotFound) => return Ok(None),
+        Err(_) => return Err(ApiError::Unavailable),
+    };
+    if existing.uploader_id != uploader_id
+        || existing.source_id != source_id
+        || existing.filename != filename
+        || existing.byte_size != byte_size
+        || existing.classification != classification
+        || !matches!(
+            existing.status,
+            UploadStatus::Staged | UploadStatus::Validated
+        )
+    {
+        return Err(ApiError::Conflict);
+    }
+    if let Some(spec) = state
+        .store
+        .intake_spec(existing.id)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+    {
+        if spec.dataset_code != dataset_code
+            || spec.schema_version != schema_version
+            || spec.parser_version != parser_version
+        {
+            return Err(ApiError::Conflict);
+        }
+    }
+    let Some(summary) = state
+        .store
+        .staging_summary(existing.id)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+    else {
+        return Ok(None);
+    };
+    if summary.dataset_code != dataset_code || summary.schema_version != schema_version {
+        return Err(ApiError::Conflict);
+    }
+    Ok(Some(upload_response(
+        &existing,
+        summary.accepted_rows,
+        summary.rejected_rows,
+    )))
+}
+
+async fn create_or_resume_upload(
+    state: &IngestState,
+    requested: StagedUpload,
+    dataset_code: &str,
+    schema_version: i32,
+    parser_version: &str,
+) -> Result<(StagedUpload, Option<StagingSummary>), ApiError> {
+    let spec = IntakeSpec {
+        dataset_code: dataset_code.to_string(),
+        schema_version,
+        parser_version: parser_version.to_string(),
+    };
+    match state
+        .store
+        .create_upload_for_intake(requested.clone(), spec.clone())
+        .await
+    {
+        Ok(upload) => Ok((upload, None)),
+        Err(IngestStoreError::DuplicateChecksum) => {
+            let existing = state
+                .store
+                .get_upload_by_checksum(&requested.content_sha256)
+                .await
+                .map_err(|_| ApiError::Unavailable)?;
+            if !upload_metadata_matches(&existing, &requested)
+                || !matches!(
+                    existing.status,
+                    UploadStatus::Staged | UploadStatus::Validated
+                )
+            {
+                return Err(ApiError::Conflict);
+            }
+            let saved_spec = state
+                .store
+                .intake_spec(existing.id)
+                .await
+                .map_err(|_| ApiError::Unavailable)?;
+            let summary = state
+                .store
+                .staging_summary(existing.id)
+                .await
+                .map_err(|_| ApiError::Unavailable)?;
+            if saved_spec.as_ref().is_some_and(|saved| saved != &spec)
+                || (saved_spec.is_none() && summary.is_none())
+            {
+                return Err(ApiError::Conflict);
+            }
+            if summary
+                .as_ref()
+                .is_some_and(|saved| {
+                    saved.dataset_code != dataset_code || saved.schema_version != schema_version
+                })
+            {
+                return Err(ApiError::Conflict);
+            }
+            Ok((existing, summary))
+        }
+        Err(IngestStoreError::Unavailable) => Err(ApiError::Unavailable),
+        Err(IngestStoreError::NotFound) => Err(ApiError::NotFound),
+        Err(IngestStoreError::Conflict) => Err(ApiError::Conflict),
+    }
+}
+
+#[derive(Debug, Serialize)]
+pub struct QuarantineRow {
+    pub row_no: i32,
+    pub payload: serde_json::Value,
+    pub reasons: Vec<String>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct QuarantineResponse {
+    pub upload_id: i64,
+    pub rows: Vec<QuarantineRow>,
+    pub shadow: serde_json::Value,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+pub struct ActiveVersionRequest {
+    /// `withdraw` clears the active pointer; `rollback` points to an earlier version.
+    pub action: String,
+    pub version_no: Option<i32>,
+    pub reason: String,
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ActiveVersionResponse {
+    pub dataset_code: String,
+    pub version_no: Option<i32>,
+    pub status: &'static str,
+    pub shadow: serde_json::Value,
+}
+
+pub async fn quarantine(
+    axum::Extension(state): axum::Extension<IngestState>,
+    Path(id): Path<i64>,
+) -> Result<Json<QuarantineResponse>, ApiError> {
+    let rows = state
+        .store
+        .quarantined_rows(id)
+        .await
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            _ => ApiError::Unavailable,
+        })?;
+    Ok(Json(QuarantineResponse {
+        upload_id: id,
+        rows: rows
+            .into_iter()
+            .map(|row| QuarantineRow {
+                row_no: row.row_no,
+                payload: row.payload,
+                reasons: row.reasons,
+            })
+            .collect(),
+        shadow: shadow_banner(),
+    }))
+}
+
+pub async fn dataset_schema(
+    axum::Extension(state): axum::Extension<IngestState>,
+    Path(code): Path<String>,
+) -> Result<Json<crate::ingest::store::DatasetSchema>, ApiError> {
+    state
+        .store
+        .schema(&code)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+        .map(Json)
+        .ok_or(ApiError::NotFound)
+}
+
+pub async fn active_version(
+    axum::Extension(state): axum::Extension<IngestState>,
+    Path(code): Path<String>,
+) -> Result<Json<ActiveVersionResponse>, ApiError> {
+    let version_no = state
+        .store
+        .active_version(&code)
+        .await
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            _ => ApiError::Unavailable,
+        })?;
+    Ok(Json(ActiveVersionResponse {
+        dataset_code: code,
+        version_no,
+        status: if version_no.is_some() {
+            "active"
+        } else {
+            "withdrawn"
+        },
+        shadow: shadow_banner(),
+    }))
+}
+
+pub async fn set_active_version(
+    axum::Extension(state): axum::Extension<IngestState>,
+    axum::Extension(ctx): axum::Extension<AuthContext>,
+    Path(code): Path<String>,
+    Json(body): Json<ActiveVersionRequest>,
+) -> Result<Json<ActiveVersionResponse>, ApiError> {
+    let reason = body.reason.trim();
+    let valid_command = match body.action.as_str() {
+        "withdraw" => body.version_no.is_none(),
+        "rollback" => body.version_no.is_some_and(|version| version > 0),
+        _ => false,
+    };
+    if !(3..=1000).contains(&reason.chars().count()) || !valid_command {
+        return Err(ApiError::BadRequest(
+            "action must be withdraw or rollback with a positive version, plus a 3 to 1000 character reason".into(),
+        ));
+    }
+    let version_no = state
+        .store
+        .set_active_version(&code, body.version_no, ctx.account_id, reason)
+        .await
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            IngestStoreError::Conflict => ApiError::Conflict,
+            _ => ApiError::Unavailable,
+        })?;
+    Ok(Json(ActiveVersionResponse {
+        dataset_code: code,
+        version_no,
+        status: if version_no.is_some() {
+            "active"
+        } else {
+            "withdrawn"
+        },
+        shadow: shadow_banner(),
+    }))
+}
+
+pub async fn lineage(
+    axum::Extension(state): axum::Extension<IngestState>,
+    axum::extract::Path((code, version_no)): axum::extract::Path<(String, i32)>,
+) -> Result<Json<crate::ingest::store::DatasetLineage>, ApiError> {
+    state
+        .store
+        .lineage(&code, version_no)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+        .map(Json)
+        .ok_or(ApiError::NotFound)
 }
 
 pub async fn create_upload(
@@ -126,6 +505,27 @@ pub async fn create_upload(
     let data = STANDARD
         .decode(&body.content_base64)
         .map_err(|_| ApiError::BadRequest("invalid base64".into()))?;
+    let classification = data_class_from_name(&body.classification)?;
+    let schema_version = crate::ingest::schema::version_for(&body.dataset_code)
+        .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
+    let parser_version = parser_version_for_data(&data);
+    let checksum = hex::encode(Sha256::digest(&data));
+    if let Some(response) = resume_existing_upload(
+        &state,
+        ctx.account_id,
+        body.source_id,
+        &body.filename,
+        &checksum,
+        data.len(),
+        classification,
+        &body.dataset_code,
+        schema_version,
+        parser_version,
+    )
+    .await?
+    {
+        return Ok(Json(response));
+    }
     if crate::ingest::jsonl::looks_like_jsonl(&data) {
         return create_jsonl_upload(&state, &ctx, &body, &data).await;
     }
@@ -156,19 +556,16 @@ pub async fn create_upload(
     report.byte_size = data.len();
     let specs = crate::ingest::schema::spec_for(&body.dataset_code)
         .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
+    let schema_version = crate::ingest::schema::version_for(&body.dataset_code)
+        .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
     let text = std::str::from_utf8(payload).map_err(|_| ApiError::BadRequest("not utf8".into()))?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let dataset_code = body.dataset_code.clone();
-    let class = match body.classification.as_str() {
-        "public" => DataClass::Public,
-        "internal" => DataClass::Internal,
-        "restricted" => DataClass::Restricted,
-        "sensitive" => DataClass::Sensitive,
-        _ => return Err(ApiError::BadRequest("invalid classification".into())),
-    };
+    let class = classification;
     let upload = StagedUpload {
         id: 0,
         uploader_id: ctx.account_id,
+        source_id: body.source_id,
         filename: body.filename,
         content_sha256: report.sha256_hex.clone(),
         byte_size: report.byte_size,
@@ -176,32 +573,40 @@ pub async fn create_upload(
         classification: class,
         row_count: report.row_count,
     };
-    let created = state
-        .store
-        .create_upload(upload)
-        .await
-        .map_err(|e| match e {
-            IngestStoreError::DuplicateChecksum => ApiError::Conflict,
-            IngestStoreError::Unavailable => ApiError::Unavailable,
-            _ => ApiError::Internal,
-        })?;
-    let summary = stage_csv(&*state.store, created.id, &dataset_code, text, &specs)
-        .await
-        .map_err(|e| match e {
-            StageError::Csv(_) | StageError::NoHeader => {
-                ApiError::Unprocessable("invalid csv".into())
-            }
-            StageError::Store(_) => ApiError::Unavailable,
-        })?;
-    Ok(Json(UploadResponse {
-        id: created.id,
-        status: "staged".into(),
-        row_count: created.row_count,
-        accepted_rows: summary.accepted,
-        rejected_rows: summary.rejected,
-        sha256: created.content_sha256,
-        shadow: shadow_banner(),
-    }))
+    let parser_version = parser_version_for_data(&data);
+    let (created, resumed) = create_or_resume_upload(
+        &state,
+        upload,
+        &dataset_code,
+        schema_version,
+        parser_version,
+    )
+    .await?;
+    if let Some(summary) = resumed {
+        return Ok(Json(upload_response(
+            &created,
+            summary.accepted_rows,
+            summary.rejected_rows,
+        )));
+    }
+    let summary = stage_csv(
+        &*state.store,
+        created.id,
+        &dataset_code,
+        schema_version,
+        text,
+        &specs,
+    )
+    .await
+    .map_err(|e| match e {
+        StageError::Csv(_) | StageError::NoHeader => ApiError::Unprocessable("invalid csv".into()),
+        StageError::Store(_) => ApiError::Unavailable,
+    })?;
+    Ok(Json(upload_response(
+        &created,
+        summary.accepted,
+        summary.rejected,
+    )))
 }
 
 fn now_secs() -> i64 {
@@ -226,6 +631,38 @@ pub async fn publish_upload(
         .guard("udbhav", Some(&body.dataset_code), body.coverage_unit_id)
         .await
         .map_err(crate::killswitch::pg::PgKillSwitchStore::guard_refusal)?;
+    let upload = state
+        .store
+        .get_upload(id)
+        .await
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            _ => ApiError::Unavailable,
+        })?;
+    if upload.uploader_id == ctx.account_id {
+        return Err(ApiError::Forbidden);
+    }
+    if !state
+        .store
+        .has_approved_upload_review(id)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+    {
+        return Err(ApiError::Unprocessable(
+            "an upload must have a current steward approval before publication".into(),
+        ));
+    }
+    if upload.source_id.is_none()
+        || !state
+            .store
+            .source_license_allows(id, &body.dataset_code)
+            .await
+            .map_err(|_| ApiError::Unavailable)?
+    {
+        return Err(ApiError::Unprocessable(
+            "an independently reviewed, currently approved source license is required".into(),
+        ));
+    }
     let (valid, zone) = window_from_body(&body)?;
     let published = publish_version(
         &*state.store,
@@ -244,6 +681,9 @@ pub async fn publish_upload(
     .map_err(|e| match e {
         PublishError::NotFound => ApiError::NotFound,
         PublishError::UploaderExcluded => ApiError::Forbidden,
+        PublishError::ReviewRequired => ApiError::Unprocessable(
+            "an upload must have a current steward approval before publication".into(),
+        ),
         PublishError::ClassificationRefused => ApiError::Forbidden,
         PublishError::RoleRequired => ApiError::Forbidden,
         PublishError::NoRows => ApiError::BadRequest("no rows".into()),
@@ -262,6 +702,9 @@ pub async fn publish_upload(
         status: "published",
         dataset_code: record.dataset_code,
         version_no: record.version_no,
+        schema_version: record.schema_version,
+        source_id: record.source_id,
+        license_review_id: record.license_review_id,
         accepted_rows: record.accepted_rows,
         recalculation_order: published.recalculation_order,
         valid_from_utc: valid.map(|w| w.from_utc),
@@ -341,50 +784,56 @@ async fn create_geojson_upload(
         return Err(ApiError::BadRequest("contains NUL byte".into()));
     }
     let text = std::str::from_utf8(data).map_err(|_| ApiError::BadRequest("not utf8".into()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let parsed = parse_boundaries(text).map_err(|e| ApiError::Unprocessable(e.to_string()))?;
-    let class = match body.classification.as_str() {
-        "public" => DataClass::Public,
-        "internal" => DataClass::Internal,
-        "restricted" => DataClass::Restricted,
-        "sensitive" => DataClass::Sensitive,
-        _ => return Err(ApiError::BadRequest("invalid classification".into())),
-    };
+    let class = data_class_from_name(&body.classification)?;
     let sha256 = hex::encode(Sha256::digest(data));
     let accepted_rows = parsed.accepted.len();
     let rejected_rows = parsed.rejected.len();
     let row_count = accepted_rows + rejected_rows;
-    let created = state
-        .store
-        .create_upload(StagedUpload {
+    let schema_version = crate::ingest::schema::version_for(GEO_DATASET)
+        .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
+    let (created, resumed) = create_or_resume_upload(
+        state,
+        StagedUpload {
             id: 0,
             uploader_id: ctx.account_id,
+            source_id: body.source_id,
             filename: body.filename.clone(),
             content_sha256: sha256.clone(),
             byte_size: data.len(),
             status: UploadStatus::Staged,
             classification: class,
             row_count,
-        })
-        .await
-        .map_err(|e| match e {
-            IngestStoreError::DuplicateChecksum => ApiError::Conflict,
-            IngestStoreError::Unavailable => ApiError::Unavailable,
-            _ => ApiError::Internal,
-        })?;
+        },
+        GEO_DATASET,
+        schema_version,
+        "geojson-v1",
+    )
+    .await?;
+    if let Some(summary) = resumed {
+        return Ok(Json(upload_response(
+            &created,
+            summary.accepted_rows,
+            summary.rejected_rows,
+        )));
+    }
     state
         .store
-        .stage_batch(created.id, GEO_DATASET, parsed.accepted, parsed.rejected)
+        .stage_batch(
+            created.id,
+            GEO_DATASET,
+            schema_version,
+            parsed.accepted,
+            parsed.rejected,
+        )
         .await
         .map_err(|_| ApiError::Unavailable)?;
-    Ok(Json(UploadResponse {
-        id: created.id,
-        status: "staged".into(),
-        row_count,
+    Ok(Json(upload_response(
+        &created,
         accepted_rows,
         rejected_rows,
-        sha256,
-        shadow: shadow_banner(),
-    }))
+    )))
 }
 
 /// Stages a JSON-lines file for the dataset named in the request. Every line is checked against
@@ -400,6 +849,8 @@ async fn create_jsonl_upload(
 
     let specs = crate::ingest::schema::spec_for(&body.dataset_code)
         .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
+    let schema_version = crate::ingest::schema::version_for(&body.dataset_code)
+        .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
     if data.len() > 5 * 1024 * 1024 {
         return Err(ApiError::BadRequest("file too large".into()));
     }
@@ -410,54 +861,52 @@ async fn create_jsonl_upload(
     let parsed = parse_lines(text, &specs).map_err(|e| match e {
         JsonlError::Empty | JsonlError::TooMany => ApiError::Unprocessable(e.to_string()),
     })?;
-    let class = match body.classification.as_str() {
-        "public" => DataClass::Public,
-        "internal" => DataClass::Internal,
-        "restricted" => DataClass::Restricted,
-        "sensitive" => DataClass::Sensitive,
-        _ => return Err(ApiError::BadRequest("invalid classification".into())),
-    };
+    let class = data_class_from_name(&body.classification)?;
     let sha256 = hex::encode(Sha256::digest(data));
     let accepted_rows = parsed.accepted.len();
     let rejected_rows = parsed.rejected.len();
     let row_count = accepted_rows + rejected_rows;
-    let created = state
-        .store
-        .create_upload(StagedUpload {
+    let (created, resumed) = create_or_resume_upload(
+        state,
+        StagedUpload {
             id: 0,
             uploader_id: ctx.account_id,
+            source_id: body.source_id,
             filename: body.filename.clone(),
             content_sha256: sha256.clone(),
             byte_size: data.len(),
             status: UploadStatus::Staged,
             classification: class,
             row_count,
-        })
-        .await
-        .map_err(|e| match e {
-            IngestStoreError::DuplicateChecksum => ApiError::Conflict,
-            IngestStoreError::Unavailable => ApiError::Unavailable,
-            _ => ApiError::Internal,
-        })?;
+        },
+        &body.dataset_code,
+        schema_version,
+        "jsonl-v1",
+    )
+    .await?;
+    if let Some(summary) = resumed {
+        return Ok(Json(upload_response(
+            &created,
+            summary.accepted_rows,
+            summary.rejected_rows,
+        )));
+    }
     state
         .store
         .stage_batch(
             created.id,
             &body.dataset_code,
+            schema_version,
             parsed.accepted,
             parsed.rejected,
         )
         .await
         .map_err(|_| ApiError::Unavailable)?;
-    Ok(Json(UploadResponse {
-        id: created.id,
-        status: "staged".into(),
-        row_count,
+    Ok(Json(upload_response(
+        &created,
         accepted_rows,
         rejected_rows,
-        sha256,
-        shadow: shadow_banner(),
-    }))
+    )))
 }
 
 /// Largest accepted base64 body for metadata inspection (about 32 MB decoded).

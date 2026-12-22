@@ -32,14 +32,32 @@ pub struct Unit {
     pub name_hi: String,
     pub level: UnitLevel,
     pub parent_id: Option<i64>,
-    /// Days since 1970-01-01.
+    /// Inclusive start day since 1970-01-01.
     pub valid_from: i32,
+    /// Exclusive end day since 1970-01-01; None means open-ended.
     pub valid_to: Option<i32>,
 }
 
 impl Unit {
     pub fn is_valid_on(&self, day: i32) -> bool {
-        day >= self.valid_from && self.valid_to.map(|t| day <= t).unwrap_or(true)
+        day >= self.valid_from && self.valid_to.map(|t| day < t).unwrap_or(true)
+    }
+
+    pub fn has_valid_period(&self) -> bool {
+        self.valid_to
+            .map(|valid_to| valid_to > self.valid_from)
+            .unwrap_or(true)
+    }
+
+    pub fn period_is_within(&self, parent: &Unit) -> bool {
+        if self.valid_from < parent.valid_from {
+            return false;
+        }
+        match (self.valid_to, parent.valid_to) {
+            (Some(child_end), Some(parent_end)) => child_end <= parent_end,
+            (Some(_), None) | (None, None) => true,
+            (None, Some(_)) => false,
+        }
     }
 }
 
@@ -55,6 +73,10 @@ pub enum GeoError {
     DepthExceeded,
     #[error("invalid level")]
     InvalidLevel,
+    #[error("validity end must be after validity start")]
+    InvalidPeriod,
+    #[error("unit validity must be contained by its parent")]
+    ParentPeriodMismatch,
     #[error("code already exists")]
     DuplicateCode,
 }

@@ -70,6 +70,7 @@ pub struct CatalogueResponse {
 
 fn group(id: SubsystemId) -> &'static str {
     match id {
+        SubsystemId::GramMitra => "field",
         SubsystemId::Udbhav
         | SubsystemId::GramSuchna
         | SubsystemId::VarshaDrishti
@@ -83,7 +84,11 @@ fn group(id: SubsystemId) -> &'static str {
         | SubsystemId::Sankhnad
         | SubsystemId::Prativedan
         | SubsystemId::Niyantran => "control",
-        SubsystemId::Gunavatta | SubsystemId::Pariksha | SubsystemId::Naksha => "platform",
+        SubsystemId::PehchaanKavach
+        | SubsystemId::LekhaKosh
+        | SubsystemId::Gunavatta
+        | SubsystemId::Pariksha
+        | SubsystemId::Naksha => "platform",
     }
 }
 

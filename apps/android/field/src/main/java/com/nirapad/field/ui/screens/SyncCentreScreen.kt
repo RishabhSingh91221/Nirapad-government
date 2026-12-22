@@ -26,10 +26,15 @@ import com.nirapad.field.sync.SyncWorker
 fun SyncCentreScreen(onBack: () -> Unit) {
     val context = LocalContext.current
     var pending by remember { mutableIntStateOf(0) }
+    var conflicts by remember { mutableIntStateOf(0) }
+    var rejected by remember { mutableIntStateOf(0) }
     var queued by remember { mutableStateOf(false) }
 
     LaunchedEffect(queued) {
-        pending = AppGraph.database(context).outbox().count(OutboxEntry.STATE_PENDING)
+        val dao = AppGraph.database(context).outbox()
+        pending = dao.count(OutboxEntry.STATE_PENDING)
+        conflicts = dao.count(OutboxEntry.STATE_CONFLICT)
+        rejected = dao.count(OutboxEntry.STATE_REJECTED)
     }
 
     Column(
@@ -38,6 +43,8 @@ fun SyncCentreScreen(onBack: () -> Unit) {
     ) {
         Text(stringResource(R.string.sync_title))
         Text(stringResource(R.string.pending_count, pending))
+        Text(stringResource(R.string.conflict_count, conflicts))
+        Text(stringResource(R.string.rejected_count, rejected))
         Button(onClick = {
             SyncWorker.enqueue(context)
             queued = !queued

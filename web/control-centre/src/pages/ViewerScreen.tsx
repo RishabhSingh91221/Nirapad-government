@@ -42,6 +42,7 @@ export function ViewerScreen() {
               ["viewer.subsystemCount", catalogue.result.count],
               ["group.analytical", count("analytical")],
               ["group.control", count("control")],
+              ["group.field", count("field")],
               ["group.platform", count("platform")],
             ]}
           />

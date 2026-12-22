@@ -74,7 +74,10 @@ pub async fn find_active(
             &[&token_hash, &now],
         )
         .await
-        .map_err(|_| SessionStoreError::Query)?;
+        .map_err(|error| {
+            eprintln!("find_active session query failed: {error:?}");
+            SessionStoreError::Query
+        })?;
     let Some(r) = row else {
         return Ok(None);
     };
@@ -139,14 +142,30 @@ pub async fn mark_step_up(
     Ok(())
 }
 
-/// Single-use step-up: a passed gate consumes the step-up so it cannot authorise a second action.
-pub async fn clear_step_up(db: &Db, session_id: i64) -> Result<(), SessionStoreError> {
+/// Atomically consumes a step-up only if the proof read by the gate is still current.
+/// Concurrent requests cannot both use the same assertion.
+pub async fn consume_step_up(
+    db: &Db,
+    session_id: i64,
+    step_up_at: i64,
+    action: &str,
+    now: i64,
+    window_secs: i64,
+) -> Result<bool, SessionStoreError> {
     let c = client(db).await?;
-    c.execute(
-        "UPDATE sessions SET step_up_at = NULL, step_up_action = NULL WHERE id = $1",
-        &[&session_id],
-    )
-    .await
-    .map_err(|_| SessionStoreError::Query)?;
-    Ok(())
+    let updated = c
+        .execute(
+            "UPDATE sessions
+                SET step_up_at = NULL, step_up_action = NULL
+              WHERE id = $1
+                AND step_up_at = to_timestamp($2::bigint)
+                AND step_up_action = $3
+                AND step_up_at <= to_timestamp($4::bigint)
+                AND step_up_at >= to_timestamp($4::bigint)
+                    - ($5::bigint::double precision * INTERVAL '1 second')",
+            &[&session_id, &step_up_at, &action, &now, &window_secs],
+        )
+        .await
+        .map_err(|_| SessionStoreError::Query)?;
+    Ok(updated == 1)
 }

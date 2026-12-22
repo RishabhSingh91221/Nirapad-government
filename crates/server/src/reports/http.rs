@@ -26,6 +26,8 @@ pub struct PublishedVersion {
     pub meta: ReportMeta,
     /// Ingestion time of the version (unix seconds).
     pub known_as_of: i64,
+    /// SHA-256 of the uploaded source from which this immutable version was published.
+    pub source_sha256: String,
     /// Geographic unit the data covers; None when the upload did not state one.
     pub coverage_unit_id: Option<i64>,
     /// First row is the header.
@@ -96,6 +98,7 @@ impl ReportSource for StoreReportSource {
         }
         Ok(PublishedVersion {
             known_as_of: stored.known_as_of,
+            source_sha256: stored.source_sha256,
             coverage_unit_id: stored.coverage_unit_id,
             meta: ReportMeta {
                 dataset_code: dataset_code.to_string(),

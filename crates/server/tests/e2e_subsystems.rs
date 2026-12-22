@@ -35,8 +35,8 @@ use nirapad_server::subsystems::udbhav::UdbhavService;
 use nirapad_server::subsystems::varsha_drishti::VarshaDrishtiService;
 
 #[test]
-fn all_sixteen_registered() {
-    assert_eq!(SubsystemRegistry::count(), 16);
+fn all_nineteen_registered() {
+    assert_eq!(SubsystemRegistry::count(), 19);
     assert!(!UdbhavService::kinds().is_empty());
 }
 
@@ -52,6 +52,7 @@ async fn e2e_analytical_pipeline() {
         .create_upload(StagedUpload {
             id: 0,
             uploader_id: 1,
+            source_id: None,
             filename: "w.csv".into(),
             content_sha256: report.sha256_hex,
             byte_size: report.byte_size,
@@ -59,6 +60,10 @@ async fn e2e_analytical_pipeline() {
             classification: DataClass::Internal,
             row_count: report.row_count,
         })
+        .await
+        .unwrap();
+    ingest
+        .record_upload_review(up.id, 2, "approved", "verified test import", 1_800_000_000)
         .await
         .unwrap();
     let published = publish_staged(

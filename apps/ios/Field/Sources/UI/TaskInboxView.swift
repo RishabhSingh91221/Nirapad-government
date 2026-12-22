@@ -5,6 +5,7 @@ struct TaskInboxView: View {
     let onBack: () -> Void
     @State private var tasks: [FieldTask] = []
     @State private var message = "Loading assigned work…"
+    @State private var actingOn: Set<Int64> = []
 
     var body: some View {
         List {
@@ -17,16 +18,21 @@ struct TaskInboxView: View {
                         if !task.instructions.isEmpty { Text(task.instructions) }
                         if task.status == "assigned" {
                             Button("Accept") {
+                                guard !actingOn.contains(task.id) else { return }
+                                actingOn.insert(task.id)
                                 Task {
                                     do {
                                         _ = try await graph.api.acceptTask(task.id)
+                                        tasks = tasks.filter { $0.id != task.id }
                                         tasks = try await graph.api.tasks()
                                         message = ""
                                     } catch {
                                         message = "Task acceptance was not acknowledged."
                                     }
+                                    actingOn.remove(task.id)
                                 }
                             }
+                            .disabled(actingOn.contains(task.id))
                         }
                     }
                     .padding(.vertical, 4)

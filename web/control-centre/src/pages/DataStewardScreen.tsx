@@ -15,6 +15,8 @@ import { useI18n } from "../i18n";
 import { ActionStatus, Card, Facts, Field, useAction } from "../components/ui";
 import { MetadataPanel, SourcesPanel } from "../components/Ingest";
 
+const dayNumber = (date: string) => Math.floor(Date.parse(`${date}T00:00:00Z`) / 86_400_000);
+
 export function DataStewardScreen() {
   const { t } = useI18n();
   const accountId = useAccountId();
@@ -31,6 +33,8 @@ export function DataStewardScreen() {
   const [nameHi, setNameHi] = useState("");
   const [level, setLevel] = useState<(typeof GEO_LEVELS)[number]>("district");
   const [parentId, setParentId] = useState("");
+  const [validFrom, setValidFrom] = useState("1970-01-01");
+  const [validTo, setValidTo] = useState("");
   const unit = useAction<UnitResponse>();
 
   const [recId, setRecId] = useState("");
@@ -77,6 +81,8 @@ export function DataStewardScreen() {
           name_hi: nameHi.trim(),
           level,
           parent_id: parentId.trim() === "" ? null : Number(parentId),
+          valid_from_day: dayNumber(validFrom),
+          valid_to_day: validTo === "" ? null : dayNumber(validTo),
         }),
       STEP_UP.geoCreate
     );
@@ -190,12 +196,20 @@ export function DataStewardScreen() {
           <Field label="field.parentId">
             <input inputMode="numeric" value={parentId} onChange={(e) => setParentId(e.target.value)} />
           </Field>
+          <Field label="field.validFrom">
+            <input type="date" value={validFrom} onChange={(e) => setValidFrom(e.target.value)} required />
+          </Field>
+          <Field label="field.validTo">
+            <input type="date" value={validTo} onChange={(e) => setValidTo(e.target.value)} />
+          </Field>
           <ActionStatus action={unit} />
           {unit.result && (
             <Facts
               rows={[
                 ["field.id", unit.result.id],
                 ["field.code", unit.result.code],
+                ["field.validFrom", unit.result.valid_from_day],
+                ["field.validTo", unit.result.valid_to_day ?? "—"],
               ]}
             />
           )}

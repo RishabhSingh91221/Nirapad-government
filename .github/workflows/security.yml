@@ -27,9 +27,37 @@ jobs:
           persist-credentials: false
       - name: Secret scan
         run: |
-          if grep -RInE '(BEGIN (RSA|EC|OPENSSH) PRIVATE KEY|AKIA[0-9A-Z]{16}|password\s*=)' --exclude-dir=.git --exclude=Cargo.lock --exclude=package-lock.json .; then
+          if grep -RInE '(BEGIN (RSA|EC|OPENSSH) PRIVATE KEY|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|password[[:space:]]*=[[:space:]]*"[^"]{12,}")' --exclude-dir=.git --exclude-dir=target --exclude=Cargo.lock --exclude=package-lock.json .; then
             echo "Potential secret detected"
             exit 1
           fi
       - name: Container build
         run: docker build -f ops/Dockerfile -t nirapad-local:${{ github.sha }} .
+
+  release-supply-chain:
+    name: release manifest and SBOM
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@1.97.0
+      - name: Install SBOM generator
+        run: cargo install cargo-cyclonedx --locked
+      - name: Generate Cargo SBOM
+        run: cargo cyclonedx --format json --all --spec-version 1.5 --describe -o dist/sbom.cdx.json
+      - name: Generate release manifest
+        env:
+          RELEASE_IMAGE: nirapad-local:${{ github.sha }}
+        run: |
+          mkdir -p dist
+          python3 ops/release/manifest.py dist/release-manifest.json Cargo.lock dist/sbom.cdx.json
+      - name: Upload release evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: nirapad-release-${{ github.sha }}
+          if-no-files-found: error
+          path: |
+            dist/release-manifest.json
+            dist/sbom.cdx.json

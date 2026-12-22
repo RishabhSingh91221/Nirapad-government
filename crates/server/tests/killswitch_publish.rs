@@ -167,12 +167,48 @@ fn owner() -> db::Db {
     db::pool(&env("TEST_MIGRATION_URL"), 2).expect("owner pool")
 }
 
+async fn licensed_source(h: &Harness) -> i64 {
+    let (_, registrar) = session_for(h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(h, &[Role::DomainAdmin]).await;
+    let (status, source) = send(
+        &h.app,
+        "POST",
+        "/v1/sources",
+        &registrar,
+        Some(json!({
+            "code": format!("killswitch_source_{}", tag()),
+            "kind": "file_drop",
+            "stale_after_secs": 3600
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    let source_id = source["id"].as_i64().unwrap();
+    step_up(h, &reviewer, "POST /v1/sources/:id/license").await;
+    let (status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/sources/{source_id}/license"),
+        &reviewer,
+        Some(json!({
+            "dataset_code": "water_level_readings",
+            "license_ref": "LIC-TEST",
+            "evidence_ref": "https://evidence.test/killswitch",
+            "status": "approved"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    source_id
+}
+
 /// A stop of one scope affects every test that publishes, so these tests run one at a time.
 static STOPS: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
 /// Uploads a water-level CSV with one row for `unit_code` and returns the upload id.
 async fn upload(h: &Harness, token: &str, unit_code: &str) -> i64 {
     let csv = format!("unit_code,level_m,observed_on\n{unit_code},1.2,2024-06-01\n");
+    let source_id = licensed_source(h).await;
     let (s, body) = send(
         &h.app,
         "POST",
@@ -182,6 +218,7 @@ async fn upload(h: &Harness, token: &str, unit_code: &str) -> i64 {
             "filename": format!("ks{}.csv", tag()),
             "content_base64": STANDARD.encode(csv),
             "classification": "internal",
+            "source_id": source_id,
         })),
     )
     .await;
@@ -196,6 +233,19 @@ async fn ingest_publish(
     upload_id: i64,
     coverage_unit_id: Option<i64>,
 ) -> (StatusCode, Value) {
+    step_up(h, publisher, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{upload_id}/review"),
+        publisher,
+        Some(json!({
+            "decision": "approved",
+            "reason": "verified killswitch fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(h, publisher, "POST /v1/uploads/:id/publish").await;
     let mut body = json!({ "dataset_code": "water_level_readings" });
     if let Some(unit) = coverage_unit_id {

@@ -18,7 +18,7 @@ plan does not attempt.
 | Reply | Goal | Items | Status |
 |---|---|---|---|
 | 1 | Baseline and measurement | Repair compile break, failing test, clippy gate; rules for change engine, dependency graph, boundary geometry; measurement doc | Done |
-| 2 | Governance safety | M2 EMERGENCY approval guard (code and migration 0023 trigger); H1 secret redaction test; H3 checked; kill switch rules | Done except M1 (no definition in the repository). H3, H5, M3, M4 and L9 closed in reply 8 |
+| 2 | Governance safety | M2 EMERGENCY approval guard (code and migration 0023 trigger); H1 secret redaction test; H3 checked; kill switch rules | Done; M1 was still open at this v8.0 snapshot and is now closed under v8.1 WP-0. H3, H5, M3, M4 and L9 closed in reply 8 |
 | 3 | Change engine and kill switch persistence and routes | Migration 0024 (change requests, approvers, append-only events) and 0025 (kill stops, guarded); PostgreSQL stores with row locks; 6 change tests and 4 kill switch tests; 8 HTTP routes with route-policy entries and step-up | Done. HTTP role, step-up and happy-path tests added in reply A (tests/governance_http.rs) |
 | 4 | Ingest completeness | XLSX, Shapefile, GeoPackage, GeoTIFF and NetCDF metadata parsers with size and decompression limits (pure); acquisition source registry with health state | Done, with one named exclusion. Parsers, bounded ZIP reader, XLSX worksheet reading with date conversion, Shapefile record count, NetCDF variables, source registry (migration 0026) and inspect route are in place and tested (reply A). GeoPackage table listing from `gpkg_contents` added in reply 7 (bounded reader, fixture test). Excluded: NetCDF-4 (HDF5) parsing, recorded in V8-TRACE section 5 against UDBHAV |
 | 5 | Shared services | Temporal reference (time zones, valid time vs ingestion time); metadata and ontology registry; dependency graph wired to dataset publish with recalculation order; notification transport with no dispatch path; catalogue search | Done with one named gap (reply A). Fixed-offset zones and the valid window are stored and tested; ontology, dependencies (advisory lock 7102), shadow notifications and catalogue search are tested. Ingestion time is stored as `known_as_of` on dataset versions (migration 0031) and exposed on publish and read routes (reply 7 item 6). No gap left in this row |
@@ -41,3 +41,10 @@ These stay open. Code cannot close them and the owner's rule excludes them:
   EXT-007).
 - Accessibility tester sign-off and Hindi review by a person (G9).
 - The full depth of each v8 subsystem (Section 3 of v8). Replies 4 to 6 cover the core chain only.
+
+## v8.1 work-package status
+
+The v8.1 architecture supplied later supersedes the seven-reply sequence above for current
+execution. WP-0 is complete: DEC-013 defines M1 and `cargo test --workspace --locked` passed
+against a clean PostgreSQL 16/PostGIS 3.4 database (619 passed, 0 failed). WP-1 data trust is in
+progress. No subsystem or the overall platform is marked complete by this gate.

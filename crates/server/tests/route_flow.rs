@@ -235,7 +235,38 @@ async fn publisher_identity_comes_from_session_not_body() {
     let (steward_a, token_a) = session_for(&h, &[Role::DataSteward]).await;
     let (steward_b, token_b) = session_for(&h, &[Role::DataSteward]).await;
     let (_, field_token) = session_for(&h, &[Role::FieldOfficer]).await;
+    let (_, registrar) = session_for(&h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(&h, &[Role::DomainAdmin]).await;
     let _ = steward_b;
+    let (source_status, source) = send(
+        &h.app,
+        "POST",
+        "/v1/sources",
+        &registrar,
+        Some(json!({
+            "code": format!("route_source_{}", std::process::id()),
+            "kind": "file_drop",
+            "stale_after_secs": 3600
+        })),
+    )
+    .await;
+    assert_eq!(source_status, StatusCode::OK, "{source}");
+    let source_id = source["id"].as_i64().unwrap();
+    step_up(&h, &reviewer, "POST /v1/sources/:id/license").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/sources/{source_id}/license"),
+        &reviewer,
+        Some(json!({
+            "dataset_code": "water_level_readings",
+            "license_ref": "LIC-TEST",
+            "evidence_ref": "https://evidence.test/route-flow",
+            "status": "approved"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     // Content is unique per run: the upload checksum must be unique.
     let csv = format!(
         "unit_code,level_m,observed_on\nU{}-{},1.5,2024-06-01\n",
@@ -255,7 +286,8 @@ async fn publisher_identity_comes_from_session_not_body() {
                 &t,
                 Some(json!({
                     "filename": format!("w{}.csv", COUNTER.fetch_add(1, Ordering::SeqCst)),
-                    "content_base64": content, "classification": "internal"
+                    "content_base64": content, "classification": "internal",
+                    "source_id": source_id
                 })),
             )
             .await
@@ -292,6 +324,19 @@ async fn publisher_identity_comes_from_session_not_body() {
     assert_eq!(s, StatusCode::FORBIDDEN);
 
     // Another steward publishes; the body's publisher id is irrelevant.
+    step_up(&h, &token_b, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{up_id}/review"),
+        &token_b,
+        Some(json!({
+            "decision": "approved",
+            "reason": "verified route-flow fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(&h, &token_b, "POST /v1/uploads/:id/publish").await;
     let (s, published) = send(
         &h.app,

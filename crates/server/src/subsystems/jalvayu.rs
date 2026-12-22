@@ -28,6 +28,9 @@ impl JalvayuService {
         exposure: f64,
         uncertainty: f64,
     ) -> Option<ClimateProjection> {
+        if !uncertainty.is_finite() {
+            return None;
+        }
         let p = project(unit_id, scenario, horizon_year, exposure, uncertainty)?;
         self.projections.lock().expect("lock").push(p.clone());
         Some(p)

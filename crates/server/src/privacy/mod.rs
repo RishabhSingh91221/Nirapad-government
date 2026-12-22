@@ -7,6 +7,7 @@
 //! Order matters. Object deletes run first. If storage is unavailable, the request stays open
 //! and is retried, so no personal file is left referenced but unreachable.
 
+use crate::citizen::service::ERASED_RECOMMENDATION_BODY;
 use crate::db::Db;
 use crate::storage::{ObjectStore, StorageError};
 
@@ -168,8 +169,8 @@ async fn erase_user(db: &Db, objects: &dyn ObjectStore, user_id: i64) -> Result<
     .await
     .map_err(query_failed)?;
     tx.execute(
-        "UPDATE recommendations SET body = '[erased]' WHERE user_id = $1",
-        &[&user_id],
+        "UPDATE recommendations SET body = $2 WHERE user_id = $1",
+        &[&user_id, &ERASED_RECOMMENDATION_BODY],
     )
     .await
     .map_err(query_failed)?;

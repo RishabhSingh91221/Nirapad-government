@@ -25,6 +25,7 @@ pub async fn stage_csv(
     store: &dyn IngestStore,
     upload_id: i64,
     dataset_code: &str,
+    schema_version: i32,
     text: &str,
     specs: &[ColumnSpec],
 ) -> Result<StageSummary, StageError> {
@@ -67,7 +68,13 @@ pub async fn stage_csv(
     let accepted_count = accepted.len();
     let rejected_count = rejected_rows.len();
     store
-        .stage_batch(upload_id, dataset_code, accepted, rejected_rows)
+        .stage_batch(
+            upload_id,
+            dataset_code,
+            schema_version,
+            accepted,
+            rejected_rows,
+        )
         .await
         .map_err(StageError::Store)?;
     Ok(StageSummary {

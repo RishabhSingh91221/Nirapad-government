@@ -5,6 +5,7 @@ import SwiftUI
 final class FieldGraph: ObservableObject {
     let sessions = SessionStore()
     let outbox: OutboxStore
+    let evidence: EvidenceStore
     let api: SyncApi
     let deviceUuid: String
     @Published var session: Session?
@@ -13,7 +14,8 @@ final class FieldGraph: ObservableObject {
         let passphrase = try Self.databasePassphrase()
         let path = try Self.databasePath()
         outbox = try OutboxStore(path: path, passphrase: passphrase)
-        deviceUuid = Self.deviceUuid()
+        evidence = try EvidenceStore()
+        deviceUuid = try Self.deviceUuid()
         let base = URL(string: "https://localhost:8443/")!
         let store = sessions
         api = SyncApi(baseURL: base) {
@@ -41,12 +43,12 @@ final class FieldGraph: ObservableObject {
         return dir.appendingPathComponent("nirapad_field.sqlite").path
     }
 
-    private static func deviceUuid() -> String {
+    private static func deviceUuid() throws -> String {
         if let data = Keychain.get(account: "device_uuid"), let s = String(data: data, encoding: .utf8) {
             return s
         }
         let id = UUID().uuidString
-        try? Keychain.set(Data(id.utf8), account: "device_uuid")
+        try Keychain.set(Data(id.utf8), account: "device_uuid")
         return id
     }
 }
@@ -85,7 +87,7 @@ struct RootView: View {
     @ObservedObject var graph: FieldGraph
     @State private var route: Route = .root
 
-    enum Route { case root, observation, syncCentre, tasks }
+    enum Route { case root, observation, syncCentre, tasks, evidence }
 
     var body: some View {
         NavigationStack {
@@ -99,6 +101,7 @@ struct RootView: View {
                         onNew: { route = .observation },
                         onSync: { route = .syncCentre },
                         onTasks: { route = .tasks },
+                        onEvidence: { route = .evidence },
                         onSignOut: { graph.sessions.clear(); graph.session = nil }
                     )
                 case .observation:
@@ -107,6 +110,8 @@ struct RootView: View {
                     SyncCentreView(graph: graph, onBack: { route = .root })
                 case .tasks:
                     TaskInboxView(graph: graph, onBack: { route = .root })
+                case .evidence:
+                    EvidenceCaptureView(store: graph.evidence, onBack: { route = .root })
                 }
             }
         }

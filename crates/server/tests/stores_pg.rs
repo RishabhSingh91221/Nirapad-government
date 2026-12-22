@@ -55,6 +55,7 @@ fn staged(uploader: i64, sha: &str, rows: usize) -> StagedUpload {
     StagedUpload {
         id: 0,
         uploader_id: uploader,
+        source_id: None,
         filename: "w.csv".into(),
         content_sha256: sha.into(),
         byte_size: 42,

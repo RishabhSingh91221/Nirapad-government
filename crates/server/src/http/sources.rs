@@ -34,6 +34,27 @@ pub struct OutcomeBody {
     pub detail: String,
 }
 
+#[derive(Debug, Deserialize, Serialize, JsonSchema)]
+pub struct LicenseReviewBody {
+    pub dataset_code: String,
+    pub license_ref: String,
+    pub evidence_ref: String,
+    /// `approved` or `revoked`
+    pub status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct LicenseReviewView {
+    pub id: i64,
+    pub source_id: i64,
+    pub dataset_code: String,
+    pub license_ref: String,
+    pub evidence_ref: String,
+    pub status: String,
+    pub reviewed_by: i64,
+    pub reviewed_at: i64,
+}
+
 /// One acquisition source with its health derived on read.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SourceView {
@@ -81,10 +102,43 @@ fn map_error(e: SourceStoreError) -> ApiError {
     match e {
         SourceStoreError::Rule(err) => ApiError::Unprocessable(err.to_string()),
         SourceStoreError::BadKind => ApiError::BadRequest("source kind is not recognised".into()),
+        SourceStoreError::BadLicense => ApiError::BadRequest("invalid license review".into()),
         SourceStoreError::NotFound => ApiError::NotFound,
         SourceStoreError::Duplicate => ApiError::Conflict,
+        SourceStoreError::Conflict => ApiError::Conflict,
         SourceStoreError::Unavailable => ApiError::Unavailable,
     }
+}
+
+pub async fn review_license(
+    Extension(state): Extension<SourcesState>,
+    Extension(ctx): Extension<AuthContext>,
+    Path(id): Path<i64>,
+    Json(body): Json<LicenseReviewBody>,
+) -> Result<Json<LicenseReviewView>, ApiError> {
+    let record = state
+        .store
+        .review_license(
+            id,
+            &body.dataset_code,
+            &body.license_ref,
+            &body.evidence_ref,
+            &body.status,
+            ctx.account_id,
+            state.clock.now_unix(),
+        )
+        .await
+        .map_err(map_error)?;
+    Ok(Json(LicenseReviewView {
+        id: record.id,
+        source_id: record.source_id,
+        dataset_code: record.dataset_code,
+        license_ref: record.license_ref,
+        evidence_ref: record.evidence_ref,
+        status: record.status,
+        reviewed_by: record.reviewed_by,
+        reviewed_at: record.reviewed_at,
+    }))
 }
 
 pub async fn list(

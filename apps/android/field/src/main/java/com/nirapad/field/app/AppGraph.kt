@@ -21,7 +21,9 @@ object AppGraph {
     fun deviceUuid(context: Context): String {
         val prefs = context.getSharedPreferences("nirapad_device", Context.MODE_PRIVATE)
         return prefs.getString("device_uuid", null) ?: java.util.UUID.randomUUID().toString().also {
-            prefs.edit().putString("device_uuid", it).apply()
+            check(prefs.edit().putString("device_uuid", it).commit()) {
+                "Could not persist device identity"
+            }
         }
     }
 

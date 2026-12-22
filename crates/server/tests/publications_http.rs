@@ -167,6 +167,41 @@ fn owner() -> db::Db {
     db::pool(&env("TEST_MIGRATION_URL"), 2).expect("owner pool")
 }
 
+async fn licensed_source(h: &Harness) -> i64 {
+    let (_, registrar) = session_for(h, &[Role::DomainAdmin]).await;
+    let (_, reviewer) = session_for(h, &[Role::DomainAdmin]).await;
+    let (status, source) = send(
+        &h.app,
+        "POST",
+        "/v1/sources",
+        &registrar,
+        Some(json!({
+            "code": format!("publication_source_{}", tag()),
+            "kind": "file_drop",
+            "stale_after_secs": 3600
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    let source_id = source["id"].as_i64().unwrap();
+    step_up(h, &reviewer, "POST /v1/sources/:id/license").await;
+    let (status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/sources/{source_id}/license"),
+        &reviewer,
+        Some(json!({
+            "dataset_code": "water_level_readings",
+            "license_ref": "LIC-TEST",
+            "evidence_ref": "https://evidence.test/publication",
+            "status": "approved"
+        })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{review}");
+    source_id
+}
+
 /// Publishes a water-level version with the given unit counts. The uploader and the publisher are
 /// different accounts (two-person rule). Returns the version number.
 async fn seed(
@@ -182,6 +217,7 @@ async fn seed(
             csv.push_str(&format!("{unit},1.2,2024-06-01\n"));
         }
     }
+    let source_id = licensed_source(h).await;
     let (s, up) = send(
         &h.app,
         "POST",
@@ -191,11 +227,25 @@ async fn seed(
             "filename": format!("pub{}.csv", tag()),
             "content_base64": STANDARD.encode(csv),
             "classification": classification,
+            "source_id": source_id,
         })),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{up}");
     let id = up["id"].as_i64().unwrap();
+    step_up(h, publisher, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{id}/review"),
+        publisher,
+        Some(json!({
+            "decision": "approved",
+            "reason": "verified publication fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(h, publisher, "POST /v1/uploads/:id/publish").await;
     let (s, published) = send(
         &h.app,
@@ -307,6 +357,50 @@ async fn small_cells_are_hidden_and_the_complement_protects_them() {
     assert_eq!(b["reason"], json!("complementary"));
     assert_eq!(c["value"], json!(11), "the largest cell stays visible");
     assert_eq!(c["reason"], Value::Null);
+}
+
+#[tokio::test]
+async fn a_single_suppressed_unit_withholds_the_total_from_publication_exports() {
+    let h = setup().await;
+    let (_, uploader) = session_for(&h, &[Role::DataSteward]).await;
+    let (_, publisher) = session_for(&h, &[Role::DataSteward]).await;
+    let (_, creator) = session_for(&h, &[Role::Admin]).await;
+    let (_, approver) = session_for(&h, &[Role::Admin]).await;
+    let unit = format!("ONLY{}", tag());
+    let (version, _) = seed(&h, &uploader, &publisher, "internal", &[(&unit, 2)]).await;
+
+    let (status, created) = create_publication(&h, &creator, version, None).await;
+    assert_eq!(status, StatusCode::OK, "{created}");
+    let caveats = created["caveat_lines"].as_array().unwrap();
+    assert!(
+        caveats
+            .iter()
+            .any(|line| line.as_str() == Some("coverage: 1 units, total withheld")),
+        "a single small cell has no safe complementary cell: {caveats:?}"
+    );
+    assert!(
+        caveats
+            .iter()
+            .all(|line| !line.as_str().unwrap().contains("2 rows")),
+        "the total would reveal the suppressed cell"
+    );
+
+    let id = created["id"].as_i64().unwrap();
+    publish_publication(&h, &approver, id).await;
+    let (status, headers, body) = raw(
+        &h.app,
+        &format!("/v1/reports/publications/{id}/geojson"),
+        Some(&creator),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "application/geo+json");
+    let doc: Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(
+        doc["properties"]["caveat_7"],
+        json!("coverage: 1 units, total withheld")
+    );
+    assert_eq!(doc["features"][0]["properties"]["count"], Value::Null);
 }
 
 #[tokio::test]
@@ -566,6 +660,7 @@ async fn the_generated_api_description_lists_publication_routes_with_their_roles
 #[tokio::test]
 async fn restricted_data_is_staged_but_never_published() {
     let h = setup().await;
+    let source_id = licensed_source(&h).await;
     let (_, uploader) = session_for(&h, &[Role::DataSteward]).await;
     let (_, publisher) = session_for(&h, &[Role::DataSteward]).await;
     let csv = format!("unit_code,level_m,observed_on\nR{},1.2,2024-06-01\n", tag());
@@ -578,11 +673,25 @@ async fn restricted_data_is_staged_but_never_published() {
             "filename": format!("restricted{}.csv", tag()),
             "content_base64": STANDARD.encode(csv),
             "classification": "restricted",
+            "source_id": source_id,
         })),
     )
     .await;
     assert_eq!(s, StatusCode::OK, "{up}");
     let id = up["id"].as_i64().unwrap();
+    step_up(&h, &publisher, "POST /v1/uploads/:id/review").await;
+    let (review_status, review) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{id}/review"),
+        &publisher,
+        Some(json!({
+            "decision": "approved",
+            "reason": "reviewed restricted data fixture"
+        })),
+    )
+    .await;
+    assert_eq!(review_status, StatusCode::OK, "{review}");
     step_up(&h, &publisher, "POST /v1/uploads/:id/publish").await;
     let (s, body) = send(
         &h.app,

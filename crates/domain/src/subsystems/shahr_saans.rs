@@ -19,14 +19,74 @@ pub enum UrbanStress {
     High,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UrbanIndicator {
+    Heat,
+    Waterlogging,
+    AirQuality,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UrbanAssessment {
+    /// Stress category derived only from indicators with available evidence.
+    /// No category is returned when every indicator is unavailable.
+    pub stress: Option<UrbanStress>,
+    pub observed_indicators: Vec<UrbanIndicator>,
+    pub unavailable_indicators: Vec<UrbanIndicator>,
+}
+
+pub fn assess(obs: &UrbanObservation) -> UrbanAssessment {
+    let mut observed_indicators = Vec::new();
+    let mut unavailable_indicators = Vec::new();
+
+    if obs.heat_index_c.is_some_and(f64::is_finite) {
+        observed_indicators.push(UrbanIndicator::Heat);
+    } else {
+        unavailable_indicators.push(UrbanIndicator::Heat);
+    }
+
+    if obs.waterlogging_verified {
+        observed_indicators.push(UrbanIndicator::Waterlogging);
+    } else {
+        unavailable_indicators.push(UrbanIndicator::Waterlogging);
+    }
+
+    if obs.aqi.is_some() {
+        observed_indicators.push(UrbanIndicator::AirQuality);
+    } else {
+        unavailable_indicators.push(UrbanIndicator::AirQuality);
+    }
+
+    let stress = if observed_indicators.is_empty() {
+        None
+    } else {
+        Some(stress(obs))
+    };
+
+    UrbanAssessment {
+        stress,
+        observed_indicators,
+        unavailable_indicators,
+    }
+}
+
 pub fn stress(obs: &UrbanObservation) -> UrbanStress {
     let mut score = 0;
     if obs.waterlogging_verified {
         score += 2;
     }
-    if obs.heat_index_c.map(|h| h >= 40.0).unwrap_or(false) {
+    if obs
+        .heat_index_c
+        .filter(|value| value.is_finite())
+        .is_some_and(|h| h >= 40.0)
+    {
         score += 2;
-    } else if obs.heat_index_c.map(|h| h >= 35.0).unwrap_or(false) {
+    } else if obs
+        .heat_index_c
+        .filter(|value| value.is_finite())
+        .is_some_and(|h| h >= 35.0)
+    {
         score += 1;
     }
     if obs.aqi.map(|a| a >= 200).unwrap_or(false) {

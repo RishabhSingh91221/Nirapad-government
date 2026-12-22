@@ -203,8 +203,8 @@ pub async fn create(
         )));
     }
     let pairs: Vec<(String, u64)> = counts.into_iter().collect();
-    // The total is the sum of every row, so the complementary rule is sound.
-    let outcome = suppress(&pairs, u64::from(threshold), Some(total));
+    let outcome =
+        suppress(&pairs, u64::from(threshold), Some(total)).map_err(|_| ApiError::Internal)?;
 
     let day = state.clock.now_unix() / 86_400;
     let (y, m, d) = civil_from_unix_days(day);
@@ -218,8 +218,14 @@ pub async fn create(
             "small-cell suppression, threshold {threshold}; complementary suppression when a total is published"
         ),
         quality: "rows validated at publish".to_string(),
-        coverage: format!("{} units, {total} rows", outcome.cells.len()),
-    };
+        coverage: outcome.published_total.map_or_else(
+            || format!("{} units, total withheld", outcome.cells.len()),
+            |published_total| format!("{} units, {published_total} rows", outcome.cells.len()),
+        ),
+    }
+    .lines();
+    let mut caveat_lines = caveats;
+    caveat_lines.push(format!("source SHA-256: {}", version.source_sha256));
     let cells = outcome
         .cells
         .iter()
@@ -239,7 +245,7 @@ pub async fn create(
             coverage_unit_id: version.coverage_unit_id,
             primary_suppressed: outcome.primary,
             complementary_suppressed: outcome.complementary,
-            caveat_lines: caveats.lines(),
+            caveat_lines,
             cells,
             created_by: ctx.account_id,
         })

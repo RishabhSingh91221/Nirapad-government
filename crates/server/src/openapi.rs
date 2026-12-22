@@ -38,11 +38,31 @@ pub fn typed_bodies(method: &str, path: &str) -> (Option<&'static str>, Option<&
         ("GET", "/v1/sources") => (None, Some("SourcesResponse")),
         ("POST", "/v1/sources") => (Some("SourceRegisterRequest"), Some("SourceView")),
         ("POST", "/v1/sources/:id/outcome") => (Some("SourceOutcomeRequest"), Some("SourceView")),
+        ("POST", "/v1/sources/:id/license") => (
+            Some("SourceLicenseReviewRequest"),
+            Some("SourceLicenseReviewResponse"),
+        ),
+        ("POST", "/v1/uploads") => (Some("UploadRequest"), Some("UploadResponse")),
+        ("POST", "/v1/uploads/:id/publish") => {
+            (Some("PublishUploadRequest"), Some("PublishUploadResponse"))
+        }
+        ("POST", "/v1/uploads/:id/review") => {
+            (Some("UploadReviewRequest"), Some("UploadReviewDecision"))
+        }
+        ("GET", "/v1/uploads/:id/reviews") => (None, Some("UploadReviewHistory")),
+        ("GET", "/v1/datasets/:code/versions/:version/lineage") => (None, Some("DatasetLineage")),
         ("GET", "/v1/ontology/terms") => (None, Some("TermsResponse")),
         ("POST", "/v1/ontology/terms") => (Some("TermRequest"), Some("TermRecorded")),
         ("GET", "/v1/datasets/dependencies") => (None, Some("DependenciesResponse")),
         ("POST", "/v1/datasets/dependencies") => {
             (Some("DependencyRequest"), Some("StatusRecorded"))
+        }
+        ("POST", "/v1/datasets/:code/active-version") => (
+            Some("DatasetActiveVersionRequest"),
+            Some("DatasetActiveVersionResponse"),
+        ),
+        ("GET", "/v1/datasets/:code/active-version") => {
+            (None, Some("DatasetActiveVersionResponse"))
         }
         _ => (None, None),
     }

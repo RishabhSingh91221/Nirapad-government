@@ -10,9 +10,13 @@ struct OutboxRecord: Codable, FetchableRecord, PersistableRecord, Equatable {
     var payloadJson: String
     var state: String
     var createdAt: Int64
+    var attempts: Int = 0
+    var lastError: String?
 
     static let pending = "pending"
     static let sent = "sent"
+    static let conflict = "conflict"
+    static let rejected = "rejected"
 }
 
 /// Encrypted outbox. The passphrase comes from the Keychain; the database is SQLCipher-backed.
@@ -40,11 +44,21 @@ final class OutboxStore {
                 t.column("createdAt", .integer).notNull()
             }
         }
+        migrator.registerMigration("v2_sync_recovery") { db in
+            try db.alter(table: "outbox") { t in
+                t.add(column: "attempts", .integer).notNull().defaults(to: 0)
+                t.add(column: "lastError", .text)
+            }
+        }
         try migrator.migrate(dbQueue)
     }
 
     func insert(_ record: OutboxRecord) throws {
-        try dbQueue.write { db in try record.insert(db) }
+        try dbQueue.write { db in
+            if try OutboxRecord.fetchOne(db, key: record.clientId) == nil {
+                try record.insert(db)
+            }
+        }
     }
 
     func pending(limit: Int) throws -> [OutboxRecord] {
@@ -58,10 +72,40 @@ final class OutboxStore {
     }
 
     func markSent(_ ids: [String]) throws {
+        try recordResult(ids, state: OutboxRecord.sent, reason: nil)
+    }
+
+    func recordResult(_ ids: [String], state: String, reason: String?) throws {
+        guard !ids.isEmpty else { return }
         try dbQueue.write { db in
             try OutboxRecord
                 .filter(ids.contains(Column("clientId")))
-                .updateAll(db, Column("state").set(to: OutboxRecord.sent))
+                .updateAll(
+                    db,
+                    Column("state").set(to: state),
+                    Column("lastError").set(to: reason)
+                )
+        }
+    }
+
+    func recordAttempt(_ ids: [String], error: String?) throws {
+        guard !ids.isEmpty else { return }
+        try dbQueue.write { db in
+            for id in ids {
+                try db.execute(
+                    sql: "UPDATE outbox SET attempts = attempts + 1, lastError = ? WHERE clientId = ?",
+                    arguments: [error, id]
+                )
+            }
+        }
+    }
+
+    func recordError(_ ids: [String], error: String) throws {
+        guard !ids.isEmpty else { return }
+        try dbQueue.write { db in
+            try OutboxRecord
+                .filter(ids.contains(Column("clientId")))
+                .updateAll(db, Column("lastError").set(to: error))
         }
     }
 
@@ -70,4 +114,17 @@ final class OutboxStore {
             try OutboxRecord.filter(Column("state") == OutboxRecord.pending).fetchCount(db)
         }
     }
+
+    func conflictCount() throws -> Int {
+        try dbQueue.read { db in
+            try OutboxRecord.filter(Column("state") == OutboxRecord.conflict).fetchCount(db)
+        }
+    }
+
+    func rejectedCount() throws -> Int {
+        try dbQueue.read { db in
+            try OutboxRecord.filter(Column("state") == OutboxRecord.rejected).fetchCount(db)
+        }
+    }
+
 }

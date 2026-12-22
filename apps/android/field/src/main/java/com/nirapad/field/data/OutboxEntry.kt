@@ -15,9 +15,13 @@ data class OutboxEntry(
     val payloadJson: String,
     val state: String,
     val createdAt: Long,
+    val attempts: Int = 0,
+    val lastError: String? = null,
 ) {
     companion object {
         const val STATE_PENDING = "pending"
         const val STATE_SENT = "sent"
+        const val STATE_CONFLICT = "conflict"
+        const val STATE_REJECTED = "rejected"
     }
 }

@@ -253,6 +253,36 @@ async fn passkey_registration_then_step_up_unlocks_the_bound_route_once() {
 }
 
 #[tokio::test]
+async fn concurrent_requests_cannot_reuse_one_step_up_assertion() {
+    let h = setup().await;
+    let (_, token) = session_for(&h, &[Role::AlertApprover], true).await;
+    let mut auth = register_passkey(&h, &token).await;
+    let (status, _) = step_up_with(&h, &token, &mut auth, APPROVE).await;
+    assert_eq!(status, StatusCode::OK);
+
+    let first = send(
+        &h.app,
+        json_req("POST", "/v1/alerts/999999/approve", &token, json!({})),
+    );
+    let second = send(
+        &h.app,
+        json_req("POST", "/v1/alerts/999999/approve", &token, json!({})),
+    );
+    let ((first_status, first_body), (second_status, second_body)) = tokio::join!(first, second);
+
+    let step_up_refusals = [(first_status, &first_body), (second_status, &second_body)]
+        .iter()
+        .filter(|(status, body)| {
+            *status == StatusCode::FORBIDDEN && body["code"] == "step_up_required"
+        })
+        .count();
+    assert_eq!(
+        step_up_refusals, 1,
+        "exactly one concurrent request may consume the assertion: {first_body}, {second_body}"
+    );
+}
+
+#[tokio::test]
 async fn step_up_for_one_action_does_not_authorise_another() {
     let h = setup().await;
     let (_, token) = session_for(&h, &[Role::AlertApprover], true).await;

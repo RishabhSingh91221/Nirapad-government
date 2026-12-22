@@ -81,20 +81,25 @@ pub enum CoreError {
 
 /// Build a sync batch request from pending queue entries.
 pub fn build_sync_batch(device_uuid: &str, entries: &[QueueEntry]) -> Result<String, CoreError> {
-    if entries.is_empty() {
+    let pending: Vec<&QueueEntry> = entries
+        .iter()
+        .filter(|entry| entry.state == QueueState::Pending)
+        .collect();
+    if pending.is_empty() {
         return Err(CoreError::EmptyBatch);
     }
-    let items: Vec<SyncItem> = entries
-        .iter()
-        .filter(|e| e.state == QueueState::Pending)
-        .map(|e| SyncItem {
-            client_id: e.idempotency_key.clone(),
-            payload_json: e.payload_json.clone(),
-            checksum: e.checksum.clone(),
-        })
-        .collect();
-    if items.is_empty() {
-        return Err(CoreError::EmptyBatch);
+    let mut items = Vec::with_capacity(pending.len());
+    for entry in pending {
+        if payload_checksum_hex(&entry.payload_json) != entry.checksum {
+            return Err(CoreError::ChecksumMismatch);
+        }
+        serde_json::from_str::<serde_json::Value>(&entry.payload_json)
+            .map_err(|_| CoreError::InvalidJson)?;
+        items.push(SyncItem {
+            client_id: entry.idempotency_key.clone(),
+            payload_json: entry.payload_json.clone(),
+            checksum: entry.checksum.clone(),
+        });
     }
     let req = SyncBatchRequest {
         device_uuid: device_uuid.into(),
@@ -132,7 +137,17 @@ pub fn apply_sync_results(entries: &mut [QueueEntry], result: &SyncBatchResult) 
             .iter_mut()
             .find(|e| e.idempotency_key == item.client_id)
         {
-            entry.state = item.status.clone();
+            if entry.state == QueueState::Pending || entry.state == QueueState::InFlight {
+                if matches!(
+                    &item.status,
+                    QueueState::Accepted
+                        | QueueState::Duplicate
+                        | QueueState::Conflict
+                        | QueueState::Rejected
+                ) {
+                    entry.state = item.status.clone();
+                }
+            }
         }
     }
 }

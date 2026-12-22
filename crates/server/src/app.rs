@@ -282,9 +282,24 @@ pub fn build_router_with_state(state: AppState) -> Router {
             "/v1/uploads/:id/publish",
             post(http::ingest::publish_upload),
         )
+        .route("/v1/uploads/:id/reviews", get(http::ingest::upload_reviews))
+        .route("/v1/uploads/:id/review", post(http::ingest::review_upload))
         .route(
             "/v1/uploads/:id/quality-exception",
             post(http::ingest::record_quality_exception),
+        )
+        .route("/v1/uploads/:id/quarantine", get(http::ingest::quarantine))
+        .route(
+            "/v1/datasets/:code/schema",
+            get(http::ingest::dataset_schema),
+        )
+        .route(
+            "/v1/datasets/:code/active-version",
+            get(http::ingest::active_version).post(http::ingest::set_active_version),
+        )
+        .route(
+            "/v1/datasets/:code/versions/:version/lineage",
+            get(http::ingest::lineage),
         )
         // Index
         .route("/v1/index/current", get(http::index::current_index))
@@ -458,6 +473,10 @@ pub fn build_router_with_state(state: AppState) -> Router {
             get(http::sources::list).post(http::sources::register),
         )
         .route("/v1/sources/:id/outcome", post(http::sources::report))
+        .route(
+            "/v1/sources/:id/license",
+            post(http::sources::review_license),
+        )
         .route("/v1/ingest/inspect", post(http::ingest::inspect_format))
         .route(
             "/v1/ontology/terms",

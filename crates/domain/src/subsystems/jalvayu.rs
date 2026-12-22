@@ -20,7 +20,10 @@ pub fn project(
     exposure_index: f64,
     uncertainty: f64,
 ) -> Option<ClimateProjection> {
-    if uncertainty < 0.0 || !(0.0..=1.0).contains(&exposure_index) {
+    if !uncertainty.is_finite()
+        || uncertainty < 0.0
+        || !(0.0..=1.0).contains(&exposure_index)
+    {
         return None;
     }
     Some(ClimateProjection {

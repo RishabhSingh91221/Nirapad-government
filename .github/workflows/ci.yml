@@ -18,6 +18,54 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  operations-restore-drill:
+    name: clean-host restore drill
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgis/postgis:16-3.4
+        env:
+          POSTGRES_USER: nirapad_owner
+          POSTGRES_PASSWORD: ci_owner_only
+          POSTGRES_DB: nirapad
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U nirapad_owner -d nirapad"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install restore dependencies
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends postgresql-client gnupg
+      - name: Create clean restore target
+        env:
+          PGPASSWORD: ci_owner_only
+        run: |
+          psql -h localhost -U nirapad_owner -d postgres -v ON_ERROR_STOP=1 \
+            -c "CREATE DATABASE nirapad_restore;"
+          psql -h localhost -U nirapad_owner -d nirapad -v ON_ERROR_STOP=1 \
+            -c "CREATE TABLE restore_probe (id integer primary key, value text); INSERT INTO restore_probe VALUES (1, 'clean-host');"
+      - name: Back up and restore
+        env:
+          DATABASE_URL: postgres://nirapad_owner:ci_owner_only@localhost:5432/nirapad
+          BACKUP_PASSPHRASE: ci-only-backup-passphrase
+          BACKUP_DIR: ./backups
+        run: |
+          ./ops/backup/backup.sh
+          BACKUP_FILE=$(find ./backups -name 'nirapad-*.dump.gpg' -type f -print -quit)
+          BACKUP_FILE="$BACKUP_FILE" \
+          DATABASE_URL="postgres://nirapad_owner:ci_owner_only@localhost:5432/nirapad_restore" \
+          BACKUP_PASSPHRASE="$BACKUP_PASSPHRASE" \
+          RESTORE_ALLOW_CLEAN=true \
+          ./ops/backup/restore.sh
+          psql "postgres://nirapad_owner:ci_owner_only@localhost:5432/nirapad_restore" \
+            -v ON_ERROR_STOP=1 -c "SELECT value FROM restore_probe WHERE id = 1;" | grep -q clean-host
+
   rust:
     name: rust tests
     runs-on: ubuntu-24.04

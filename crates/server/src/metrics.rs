@@ -61,19 +61,28 @@ fn label(value: &str) -> String {
 }
 
 /// Queue depth and dead letters from the outbox, and shadow notifications recorded.
-async fn queue_counts(db: &Db) -> Result<(i64, i64, i64), ApiError> {
+async fn queue_counts(db: &Db) -> Result<(i64, i64, i64, i64, i64), ApiError> {
     let c = db.get().await.map_err(|_| ApiError::Unavailable)?;
     let row = c
         .query_one(
             "SELECT count(*) FILTER (WHERE completed_at IS NULL AND dead_lettered_at IS NULL),
                     count(*) FILTER (WHERE dead_lettered_at IS NOT NULL),
-                    count(*) FILTER (WHERE topic = 'notification.shadow')
+                    count(*) FILTER (WHERE topic = 'notification.shadow'),
+                    COALESCE(EXTRACT(EPOCH FROM (now() - COALESCE(min(created_at) FILTER (WHERE completed_at IS NULL AND dead_lettered_at IS NULL), now())))::bigint, 0)
                FROM outbox_events",
             &[],
         )
         .await
         .map_err(|_| ApiError::Unavailable)?;
-    Ok((row.get(0), row.get(1), row.get(2)))
+    let login_failures = c
+        .query_one(
+            "SELECT count(*) FROM login_attempts
+             WHERE success = false AND attempted_at > now() - interval '15 minutes'",
+            &[],
+        )
+        .await
+        .map_err(|_| ApiError::Unavailable)?;
+    Ok((row.get(0), row.get(1), row.get(2), row.get(3), login_failures.get(0)))
 }
 
 /// Renders the exposition text. Pure over its inputs, so the format can be tested directly.
@@ -82,6 +91,8 @@ pub fn render(
     pending: i64,
     dead: i64,
     shadow_notifications: i64,
+    oldest_pending_age_seconds: i64,
+    login_failures_15m: i64,
 ) -> String {
     let mut out = String::new();
     out.push_str(
@@ -109,6 +120,15 @@ pub fn render(
         out,
         "nirapad_shadow_notifications_recorded {shadow_notifications}"
     );
+    out.push_str("# HELP nirapad_outbox_oldest_age_seconds Age of the oldest pending outbox event.\n");
+    out.push_str("# TYPE nirapad_outbox_oldest_age_seconds gauge\n");
+    let _ = writeln!(
+        out,
+        "nirapad_outbox_oldest_age_seconds {oldest_pending_age_seconds}"
+    );
+    out.push_str("# HELP nirapad_login_failures_total Failed login attempts in the last 15 minutes.\n");
+    out.push_str("# TYPE nirapad_login_failures_total gauge\n");
+    let _ = writeln!(out, "nirapad_login_failures_total {login_failures_15m}");
     out
 }
 
@@ -116,9 +136,16 @@ pub fn render(
 pub async fn scrape(
     axum::Extension(auth): axum::Extension<AuthState>,
 ) -> Result<Response, ApiError> {
-    let (pending, dead, shadow) = queue_counts(&auth.db).await?;
+    let (pending, dead, shadow, oldest_age, login_failures) = queue_counts(&auth.db).await?;
     let snapshot = REQUESTS.lock().map_err(|_| ApiError::Unavailable)?.clone();
-    let body = render(&snapshot, pending, dead, shadow);
+    let body = render(
+        &snapshot,
+        pending,
+        dead,
+        shadow,
+        oldest_age,
+        login_failures,
+    );
     Ok((
         [(
             header::CONTENT_TYPE,
@@ -138,7 +165,7 @@ mod tests {
         let mut requests = BTreeMap::new();
         requests.insert(("GET".to_string(), "/metrics".to_string(), 200), 3);
         requests.insert(("POST".to_string(), "/v1/x/:id".to_string(), 403), 1);
-        let text = render(&requests, 2, 0, 5);
+        let text = render(&requests, 2, 0, 5, 900, 7);
         assert!(text.contains(
             "nirapad_http_requests_total{method=\"GET\",route=\"/metrics\",status=\"200\"} 3"
         ));

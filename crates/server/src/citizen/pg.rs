@@ -128,7 +128,10 @@ impl CitizenStore for PgCitizenStore {
     async fn all_similar_inputs(&self) -> Result<Vec<Similarity>, CitizenServiceError> {
         let c = self.conn().await?;
         let rows = c
-            .query("SELECT unit_id, category, day FROM recommendations", &[])
+            .query(
+                "SELECT unit_id, category, day FROM recommendations WHERE body <> $1",
+                &[&super::service::ERASED_RECOMMENDATION_BODY],
+            )
             .await
             .map_err(|_| CitizenServiceError::Unavailable)?;
         Ok(rows
