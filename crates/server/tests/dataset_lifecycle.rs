@@ -298,6 +298,7 @@ async fn dataset_schema_quarantine_lineage_and_active_version_lifecycle_work_end
                 dataset_code: "water_level_readings".into(),
                 schema_version: 1,
                 parser_version: "csv-v1".into(),
+                raw_bytes: csv.as_bytes().to_vec(),
             },
         )
         .await
@@ -601,4 +602,69 @@ async fn dataset_schema_quarantine_lineage_and_active_version_lifecycle_work_end
         quarantine["rows"][0]["reasons"][0],
         json!("level_m:InvalidNumber")
     );
+}
+
+#[tokio::test]
+async fn deterministic_replay_of_an_identical_import_stages_the_same_rows() {
+    let h = setup().await;
+    let test_id = std::process::id();
+    let (_, uploader) = session_for(
+        &h,
+        &format!("replay-uploader-{test_id}@test.in"),
+        Role::DataSteward,
+    )
+    .await;
+    let store = PgIngestStore::new(h.state.auth.db.clone());
+    let csv = format!("unit_code,observed_on,level_m\nreplay_{test_id},2026-01-01,1.5\n");
+    let upload = store
+        .create_upload_for_intake(
+            StagedUpload {
+                id: 0,
+                uploader_id: 0,
+                source_id: None,
+                filename: "replay.csv".into(),
+                content_sha256: hex::encode(sha2::Sha256::digest(csv.as_bytes())),
+                byte_size: csv.len(),
+                status: UploadStatus::Staged,
+                classification: nirapad_domain::classification::DataClass::Internal,
+                row_count: 1,
+            },
+            IntakeSpec {
+                dataset_code: "water_level_readings".into(),
+                schema_version: 1,
+                parser_version: "csv-v1".into(),
+                raw_bytes: csv.as_bytes().to_vec(),
+            },
+        )
+        .await
+        .unwrap();
+    let before = store.staging_summary(upload.id).await.unwrap();
+    assert!(before.is_none(), "nothing is staged until replay runs");
+    let (first_status, first) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{}/replay", upload.id),
+        &uploader,
+        None,
+    )
+    .await;
+    assert_eq!(first_status, StatusCode::OK, "{first}");
+    let first_accepted = first["accepted_rows"].as_u64().unwrap();
+    let first_rejected = first["rejected_rows"].as_u64().unwrap();
+    assert_eq!(first["parser_version"], json!("csv-v1"));
+    let (second_status, second) = send(
+        &h.app,
+        "POST",
+        &format!("/v1/uploads/{}/replay", upload.id),
+        &uploader,
+        None,
+    )
+    .await;
+    assert_eq!(second_status, StatusCode::OK, "{second}");
+    assert_eq!(second["accepted_rows"].as_u64().unwrap(), first_accepted);
+    assert_eq!(second["rejected_rows"].as_u64().unwrap(), first_rejected);
+    assert_eq!(second["parser_version"], json!("csv-v1"));
+    let after = store.staging_summary(upload.id).await.unwrap().unwrap();
+    assert_eq!(after.accepted_rows as u64, first_accepted);
+    assert_eq!(after.rejected_rows as u64, first_rejected);
 }
