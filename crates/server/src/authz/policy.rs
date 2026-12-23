@@ -199,6 +199,13 @@ pub static ROUTE_POLICY: &[PolicyEntry] = &[
         public: false,
     },
     PolicyEntry {
+        method: "POST",
+        path: "/v1/uploads/:id/replay",
+        roles: &[Role::DataSteward],
+        step_up: StepUp::None,
+        public: false,
+    },
+    PolicyEntry {
         method: "GET",
         path: "/v1/datasets/:code/schema",
         roles: &[Role::DataSteward, Role::DomainAdmin, Role::Auditor],
