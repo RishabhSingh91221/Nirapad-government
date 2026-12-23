@@ -180,6 +180,10 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
         "0044_geo_validity_periods",
         include_str!("../../../../db/migrations/0044_geo_validity_periods.sql"),
     ),
+    (
+        "0045_staged_uploads",
+        include_str!("../../../../db/migrations/0045_staged_uploads.sql"),
+    ),
 ];
 
 /// Builds the runtime pool. TLS is not yet supported by this build; a remote TLS-only
