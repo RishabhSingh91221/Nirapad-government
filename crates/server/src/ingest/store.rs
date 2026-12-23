@@ -59,6 +59,18 @@ pub struct IntakeSpec {
     pub dataset_code: String,
     pub schema_version: i32,
     pub parser_version: String,
+    /// The uploaded bytes as received, archived for deterministic replay.
+    pub raw_bytes: Vec<u8>,
+}
+
+/// The original uploaded bytes with their pinned parser version, for deterministic replay.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ArchivedUpload {
+    pub upload_id: i64,
+    pub raw_bytes: Vec<u8>,
+    pub sha256: String,
+    pub parser_version: Option<String>,
+    pub status: UploadStatus,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, schemars::JsonSchema)]
@@ -269,6 +281,17 @@ pub trait IngestStore: Send + Sync {
         upload_id: i64,
         dataset_code: &str,
     ) -> Result<bool, IngestStoreError>;
+    /// The original uploaded bytes and their pinned parser version, when archived.
+    async fn archived_upload(
+        &self,
+        upload_id: i64,
+    ) -> Result<Option<ArchivedUpload>, IngestStoreError>;
+    /// Records the parser version used to parse an upload, so a later replay can pin it.
+    async fn record_parser_version(
+        &self,
+        upload_id: i64,
+        parser_version: &str,
+    ) -> Result<(), IngestStoreError>;
 }
 
 #[derive(Default)]
@@ -283,6 +306,7 @@ struct Mem {
     by_sha: HashMap<String, i64>,
     staged: HashMap<i64, (String, i32, Vec<(i32, serde_json::Value)>)>,
     intake_specs: HashMap<i64, IntakeSpec>,
+    archived: HashMap<i64, ArchivedUpload>,
     rejected: HashMap<i64, Vec<RejectedRow>>,
     versions: Vec<StoredVersion>,
     exceptions: HashSet<i64>,
@@ -335,6 +359,16 @@ impl IngestStore for MemoryIngestStore {
         m.next_id += 1;
         upload.id = m.next_id;
         m.by_sha.insert(upload.content_sha256.clone(), upload.id);
+        m.archived.insert(
+            upload.id,
+            ArchivedUpload {
+                upload_id: upload.id,
+                raw_bytes: spec.raw_bytes.clone(),
+                sha256: upload.content_sha256.clone(),
+                parser_version: Some(spec.parser_version.clone()),
+                status: upload.status,
+            },
+        );
         m.intake_specs.insert(upload.id, spec);
         m.by_id.insert(upload.id, upload.clone());
         Ok(upload)
@@ -790,6 +824,31 @@ impl IngestStore for MemoryIngestStore {
         let m = self.inner.lock().expect("ingest lock");
         m.by_id.get(&upload_id).ok_or(IngestStoreError::NotFound)?;
         Ok(false)
+    }
+
+    async fn archived_upload(
+        &self,
+        upload_id: i64,
+    ) -> Result<Option<ArchivedUpload>, IngestStoreError> {
+        let m = self.inner.lock().expect("ingest lock");
+        m.by_id.get(&upload_id).ok_or(IngestStoreError::NotFound)?;
+        Ok(m.archived.get(&upload_id).cloned())
+    }
+
+    async fn record_parser_version(
+        &self,
+        upload_id: i64,
+        parser_version: &str,
+    ) -> Result<(), IngestStoreError> {
+        let mut m = self.inner.lock().expect("ingest lock");
+        m.by_id.get(&upload_id).ok_or(IngestStoreError::NotFound)?;
+        if let Some(spec) = m.intake_specs.get_mut(&upload_id) {
+            spec.parser_version = parser_version.to_string();
+        }
+        if let Some(archive) = m.archived.get_mut(&upload_id) {
+            archive.parser_version = Some(parser_version.to_string());
+        }
+        Ok(())
     }
 }
 
