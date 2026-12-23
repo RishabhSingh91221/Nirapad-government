@@ -152,6 +152,20 @@ impl IngestStore for PgIngestStore {
         )
         .await
         .map_err(unavailable)?;
+        tx.execute(
+            "INSERT INTO staged_uploads
+                (upload_id, raw_bytes, sha256, parser_version, status)
+             VALUES ($1, $2, $3, $4, $5)",
+            &[
+                &upload_id,
+                &spec.raw_bytes,
+                &upload.content_sha256,
+                &spec.parser_version,
+                &status_str(upload.status),
+            ],
+        )
+        .await
+        .map_err(unavailable)?;
         tx.commit().await.map_err(unavailable)?;
         self.get_upload(upload_id).await
     }
@@ -235,10 +249,21 @@ impl IngestStore for PgIngestStore {
                 .ok_or(IngestStoreError::NotFound)?;
             return Ok(None);
         };
+        let archived = c
+            .query_opt(
+                "SELECT raw_bytes FROM staged_uploads WHERE upload_id = $1",
+                &[&upload_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        let raw_bytes: Vec<u8> = archived
+            .map(|r| r.get::<_, Vec<u8>>(0))
+            .unwrap_or_default();
         Ok(Some(IntakeSpec {
             dataset_code: row.get(0),
             schema_version: row.get(1),
             parser_version: row.get(2),
+            raw_bytes,
         }))
     }
 
@@ -1106,6 +1131,50 @@ impl IngestStore for PgIngestStore {
         .await
         .map(|row| row.get(0))
         .map_err(unavailable)
+    }
+
+    async fn archived_upload(
+        &self,
+        upload_id: i64,
+    ) -> Result<Option<super::store::ArchivedUpload>, IngestStoreError> {
+        let c = self.conn().await?;
+        let row = c
+            .query_opt(
+                "SELECT raw_bytes, sha256, parser_version, status
+                   FROM staged_uploads WHERE upload_id = $1",
+                &[&upload_id],
+            )
+            .await
+            .map_err(unavailable)?;
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        Ok(Some(super::store::ArchivedUpload {
+            upload_id,
+            raw_bytes: row.get(0),
+            sha256: row.get(1),
+            parser_version: row.get(2),
+            status: parse_status(row.get::<_, &str>(3))?,
+        }))
+    }
+
+    async fn record_parser_version(
+        &self,
+        upload_id: i64,
+        parser_version: &str,
+    ) -> Result<(), IngestStoreError> {
+        let c = self.conn().await?;
+        let n = c
+            .execute(
+                "UPDATE staged_uploads SET parser_version = $2 WHERE upload_id = $1",
+                &[&upload_id, &parser_version],
+            )
+            .await
+            .map_err(unavailable)?;
+        if n == 0 {
+            return Err(IngestStoreError::NotFound);
+        }
+        Ok(())
     }
 }
 
