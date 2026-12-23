@@ -289,6 +289,7 @@ pub fn build_router_with_state(state: AppState) -> Router {
             post(http::ingest::record_quality_exception),
         )
         .route("/v1/uploads/:id/quarantine", get(http::ingest::quarantine))
+        .route("/v1/uploads/:id/replay", post(http::ingest::replay_upload))
         .route(
             "/v1/datasets/:code/schema",
             get(http::ingest::dataset_schema),
