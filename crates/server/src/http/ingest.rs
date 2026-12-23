@@ -10,7 +10,8 @@ use crate::ingest::inspect::inspect_bytes;
 use crate::ingest::publish::{publish_version, PublishError, PublishVersionRequest};
 use crate::ingest::stage::{stage_csv, StageError};
 use crate::ingest::store::{
-    IngestStore, IngestStoreError, IntakeSpec, StagedUpload, StagingSummary, UploadStatus,
+    ArchivedUpload, IngestStore, IngestStoreError, IntakeSpec, StagedUpload, StagingSummary,
+    UploadStatus,
 };
 use nirapad_domain::classification::DataClass;
 use nirapad_domain::formats::{self, Format, FormatReport};
@@ -295,11 +296,13 @@ async fn create_or_resume_upload(
     dataset_code: &str,
     schema_version: i32,
     parser_version: &str,
+    raw_bytes: &[u8],
 ) -> Result<(StagedUpload, Option<StagingSummary>), ApiError> {
     let spec = IntakeSpec {
         dataset_code: dataset_code.to_string(),
         schema_version,
         parser_version: parser_version.to_string(),
+        raw_bytes: raw_bytes.to_vec(),
     };
     match state
         .store
@@ -580,6 +583,7 @@ pub async fn create_upload(
         &dataset_code,
         schema_version,
         parser_version,
+        &data,
     )
     .await?;
     if let Some(summary) = resumed {
@@ -809,6 +813,7 @@ async fn create_geojson_upload(
         GEO_DATASET,
         schema_version,
         "geojson-v1",
+        data,
     )
     .await?;
     if let Some(summary) = resumed {
@@ -882,6 +887,7 @@ async fn create_jsonl_upload(
         &body.dataset_code,
         schema_version,
         "jsonl-v1",
+        data,
     )
     .await?;
     if let Some(summary) = resumed {
@@ -1021,4 +1027,69 @@ pub async fn inspect_format(
     Ok(Json(
         serde_json::json!({ "metadata": metadata, "shadow": shadow_banner() }),
     ))
+}
+
+#[derive(Debug, Serialize, schemars::JsonSchema)]
+pub struct ReplayResponse {
+    pub upload_id: i64,
+    pub dataset_code: String,
+    pub parser_version: String,
+    pub accepted_rows: usize,
+    pub rejected_rows: usize,
+    pub shadow: serde_json::Value,
+}
+
+/// Re-stages an upload from its archived bytes using the pinned parser version. The stored
+/// accepted and rejected rows are replaced; the upload's status is not changed.
+pub async fn replay_upload(
+    axum::Extension(state): axum::Extension<IngestState>,
+    Path(id): Path<i64>,
+) -> Result<Json<ReplayResponse>, ApiError> {
+    let archived = state
+        .store
+        .archived_upload(id)
+        .await
+        .map_err(|error| match error {
+            IngestStoreError::NotFound => ApiError::NotFound,
+            _ => ApiError::Unavailable,
+        })?
+        .ok_or(ApiError::NotFound)?;
+    let spec = state
+        .store
+        .intake_spec(id)
+        .await
+        .map_err(|_| ApiError::Unavailable)?
+        .ok_or(ApiError::NotFound)?;
+    let parser_version = archived
+        .parser_version
+        .clone()
+        .unwrap_or_else(|| spec.parser_version.clone());
+    let specs = crate::ingest::schema::spec_for(&spec.dataset_code)
+        .ok_or_else(|| ApiError::BadRequest("unknown dataset".into()))?;
+    let text = std::str::from_utf8(&archived.raw_bytes)
+        .map_err(|_| ApiError::BadRequest("archived bytes are not utf8".into()))?;
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    let summary = stage_csv(
+        &*state.store,
+        id,
+        &spec.dataset_code,
+        spec.schema_version,
+        text,
+        &specs,
+    )
+    .await
+    .map_err(|e| match e {
+        StageError::Csv(_) | StageError::NoHeader => {
+            ApiError::Unprocessable("archived bytes are not valid csv".into())
+        }
+        StageError::Store(_) => ApiError::Unavailable,
+    })?;
+    Ok(Json(ReplayResponse {
+        upload_id: id,
+        dataset_code: spec.dataset_code,
+        parser_version,
+        accepted_rows: summary.accepted,
+        rejected_rows: summary.rejected,
+        shadow: shadow_banner(),
+    }))
 }
