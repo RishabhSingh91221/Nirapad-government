@@ -1,12 +1,21 @@
 //! PostgreSQL access. The server connects as the least-privilege runtime role.
 //! Migrations are applied separately by the `nirapad-migrate` binary, as the owner role,
 //! as the release step (spec §3).
+//!
+//! TLS: `DATABASE_TLS_MODE` selects the mode.
+//!   - `disable`     — no TLS. Development only; refused when `NIRAPAD_ENV=production`.
+//!   - `verify-full` — TLS with CA verification (`DATABASE_TLS_CA` required).
+//!                     The only mode allowed in production.
+//! There is deliberately no encryption-without-verification mode: a TLS connection that
+//! cannot verify the server identity is not a production connection.
 
 use std::str::FromStr;
+use std::sync::Arc;
 
 use deadpool_postgres::{Manager, ManagerConfig, Pool, RecyclingMethod};
+use rustls::{ClientConfig, RootCertStore};
 use thiserror::Error;
-use tokio_postgres::NoTls;
+use tokio_postgres_rustls::MakeRustlsConnect;
 
 pub type Db = Pool;
 
@@ -20,6 +29,92 @@ pub enum DbError {
     Query,
     #[error("migration {0} failed")]
     Migration(String),
+    #[error("tls configuration: {0}")]
+    TlsConfig(String),
+}
+
+/// How the server connects to PostgreSQL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TlsMode {
+    /// No TLS. Development only.
+    Disable,
+    /// TLS with CA verification. The CA PEM file path is given.
+    VerifyFull(String),
+}
+
+/// Reads the TLS mode from the environment and applies the fail-closed rules:
+/// production requires `verify-full` with a CA; `verify-full` always requires a CA.
+fn tls_mode_from_env() -> Result<TlsMode, DbError> {
+    let env = std::env::var("NIRAPAD_ENV").unwrap_or_else(|_| "development".into());
+    let mode = std::env::var("DATABASE_TLS_MODE").unwrap_or_else(|_| "disable".into());
+    let ca = std::env::var("DATABASE_TLS_CA").ok().filter(|v| !v.is_empty());
+    tls_mode(&env, &mode, ca.as_deref())
+}
+
+/// The decision logic, separated from the environment so it can be tested directly.
+fn tls_mode(env: &str, mode: &str, ca: Option<&str>) -> Result<TlsMode, DbError> {
+    let production = env == "production";
+    match mode {
+        "disable" => {
+            if production {
+                Err(DbError::TlsConfig(
+                    "production requires DATABASE_TLS_MODE=verify-full".into(),
+                ))
+            } else {
+                Ok(TlsMode::Disable)
+            }
+        }
+        "verify-full" => match ca {
+            Some(path) => Ok(TlsMode::VerifyFull(path.to_string())),
+            None => Err(DbError::TlsConfig(
+                "verify-full requires DATABASE_TLS_CA".into(),
+            )),
+        },
+        _ => Err(DbError::TlsConfig(format!(
+            "unknown DATABASE_TLS_MODE: {mode}"
+        ))),
+    }
+}
+
+/// Builds the rustls client config for `verify-full` from the CA PEM file.
+fn tls_client_config(ca_path: &str) -> Result<ClientConfig, DbError> {
+    let certs = std::fs::File::open(ca_path)
+        .map_err(|e| DbError::TlsConfig(format!("cannot read DATABASE_TLS_CA: {e}")))?;
+    let mut reader = std::io::BufReader::new(certs);
+    let mut roots = RootCertStore::empty();
+    let mut count = 0usize;
+    for cert in rustls_pemfile::certs(&mut reader)
+        .map_err(|e| DbError::TlsConfig(format!("cannot parse DATABASE_TLS_CA: {e}")))?
+    {
+        roots
+            .add(&rustls::Certificate(cert))
+            .map_err(|e| DbError::TlsConfig(format!("cannot add CA certificate: {e}")))?;
+        count += 1;
+    }
+    if count == 0 {
+        return Err(DbError::TlsConfig(
+            "DATABASE_TLS_CA contains no certificates".into(),
+        ));
+    }
+    Ok(ClientConfig::builder()
+        .with_safe_defaults()
+        .with_root_certificates(roots)
+        .with_no_client_auth())
+}
+
+/// Adds the `sslmode` to the URL when the URL does not already carry one.
+/// `verify-full` sends `sslmode=require`; the verification is the rustls config,
+/// not the sslmode.
+fn with_sslmode(url: &str, mode: &TlsMode) -> String {
+    if url.contains("sslmode=") {
+        return url.to_string();
+    }
+    let sslmode = match mode {
+        TlsMode::Disable => "disable",
+        TlsMode::VerifyFull(_) => "require",
+    };
+    let sep = if url.contains('?') { '&' } else { '?' };
+    format!("{url}{sep}sslmode={sslmode}")
 }
 
 /// Forward-only migrations in order. Applied files are never edited (spec §4).
@@ -186,13 +281,19 @@ pub const MIGRATIONS: &[(&str, &str)] = &[
     ),
 ];
 
-/// Builds the runtime pool. TLS is not yet supported by this build; a remote TLS-only
-/// database (for example Neon) needs the TLS connector before it can be used.
+/// Builds the runtime pool. The TLS mode comes from the environment; the rules are
+/// enforced here so a misconfigured production start fails closed.
 pub fn pool(url: &str, max_size: usize) -> Result<Db, DbError> {
-    let pg = tokio_postgres::Config::from_str(url).map_err(|_| DbError::BadUrl)?;
+    let mode = tls_mode_from_env()?;
+    let tls = match &mode {
+        TlsMode::Disable => MakeRustlsConnect::new(unused_client_config()),
+        TlsMode::VerifyFull(ca) => MakeRustlsConnect::new(tls_client_config(ca)?),
+    };
+    let pg = tokio_postgres::Config::from_str(&with_sslmode(url, &mode))
+        .map_err(|_| DbError::BadUrl)?;
     let mgr = Manager::from_config(
         pg,
-        NoTls,
+        tls,
         ManagerConfig {
             recycling_method: RecyclingMethod::Fast,
         },
@@ -203,9 +304,23 @@ pub fn pool(url: &str, max_size: usize) -> Result<Db, DbError> {
         .map_err(|_| DbError::BadUrl)
 }
 
+/// A client config that is never used: in `disable` mode the DSN's `sslmode=disable`
+/// means the connector is not invoked. It exists only to keep the pool type uniform.
+fn unused_client_config() -> ClientConfig {
+    ClientConfig::builder()
+        .with_safe_defaults()
+        .with_root_certificates(RootCertStore::empty())
+        .with_no_client_auth()
+}
+
 /// Applies unapplied migrations, each in its own transaction. Returns the names applied.
 pub async fn migrate(url: &str) -> Result<Vec<String>, DbError> {
-    let (mut client, conn) = tokio_postgres::connect(url, NoTls)
+    let mode = tls_mode_from_env()?;
+    let tls = match &mode {
+        TlsMode::Disable => MakeRustlsConnect::new(unused_client_config()),
+        TlsMode::VerifyFull(ca) => MakeRustlsConnect::new(tls_client_config(ca)?),
+    };
+    let (mut client, conn) = tokio_postgres::connect(&with_sslmode(url, &mode), tls)
         .await
         .map_err(|_| DbError::Unavailable)?;
     tokio::spawn(async move {
@@ -297,7 +412,59 @@ mod tests {
 
     #[test]
     fn bad_url_is_refused_without_leaking_it() {
+        // Development default is `disable`; the bad URL is refused before TLS is reached.
         let e = pool("not a url at all \u{0}", 1).expect_err("refused");
         assert!(!format!("{e}").contains("not a url"));
+    }
+
+    #[test]
+    fn tls_mode_rules() {
+        // Development: disable is allowed; verify-full needs a CA.
+        assert_eq!(
+            tls_mode("development", "disable", None).unwrap(),
+            TlsMode::Disable
+        );
+        assert!(matches!(
+            tls_mode("development", "verify-full", Some("/tmp/ca.pem")).unwrap(),
+            TlsMode::VerifyFull(_)
+        ));
+        assert!(tls_mode("development", "verify-full", None).is_err());
+        // Production: disable is refused; verify-full requires the CA.
+        assert!(tls_mode("production", "disable", None).is_err());
+        assert!(tls_mode("production", "verify-full", None).is_err());
+        assert!(matches!(
+            tls_mode("production", "verify-full", Some("/tmp/ca.pem")).unwrap(),
+            TlsMode::VerifyFull(_)
+        ));
+        // Unknown mode is refused.
+        assert!(tls_mode("development", "require", None).is_err());
+        assert!(tls_mode("development", "nonsense", None).is_err());
+    }
+
+    #[test]
+    fn sslmode_is_added_once() {
+        let mode = TlsMode::Disable;
+        assert_eq!(
+            with_sslmode("postgres://u@h/db", &mode),
+            "postgres://u@h/db?sslmode=disable"
+        );
+        assert_eq!(
+            with_sslmode("postgres://u@h/db?application_name=x", &mode),
+            "postgres://u@h/db?application_name=x&sslmode=disable"
+        );
+        // An explicit sslmode in the URL is left alone.
+        assert_eq!(
+            with_sslmode("postgres://u@h/db?sslmode=require", &mode),
+            "postgres://u@h/db?sslmode=require"
+        );
+    }
+
+    #[test]
+    fn sslmode_for_verify_full_is_require() {
+        let mode = TlsMode::VerifyFull("/tmp/ca.pem".into());
+        assert_eq!(
+            with_sslmode("postgres://u@h/db", &mode),
+            "postgres://u@h/db?sslmode=require"
+        );
     }
 }
